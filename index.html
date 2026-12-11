@@ -1,0 +1,2865 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sci-Interactive Master Learning Analytics v2 | 科學互動課堂跨課學習追蹤儀表板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    :root {
+      --primary: #1e3a5f;
+      --accent: #0f766e;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .tab-btn.active {
+      background-color: #1e3a5f;
+      color: #ffffff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .score-high { background-color: #dcfce7; color: #166534; }
+    .score-mid  { background-color: #fef3c7; color: #92400e; }
+    .score-low  { background-color: #fee2e2; color: #991b1b; }
+    .score-none { background-color: #f1f5f9; color: #64748b; }
+
+    /* Print Styling for Individual & Batch Student Reports (with inline SVG charts) */
+    @media print {
+      @page { size: A4 portrait; margin: 12mm; }
+      body { background: #ffffff !important; color: #000000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      .card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; break-inside: avoid; }
+      .page-break { page-break-after: always; break-after: page; }
+      .page-break:last-child { page-break-after: auto; break-after: auto; }
+      .print-container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      svg { max-width: 100% !important; height: auto !important; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- ==================== TEACHER PASSWORD GATE ==================== -->
+  <div id="authGate" class="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-7 border border-slate-200">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-11 h-11 rounded-xl bg-[#1e3a5f] text-white flex items-center justify-center font-bold text-lg">SA</div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900">Master Learning Analytics <span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 align-middle">v2</span></h1>
+          <p class="text-xs text-slate-500">科學互動課堂跨課學習追蹤總控台 (Firebase)</p>
+        </div>
+      </div>
+      <p class="text-sm text-slate-600 mb-4 leading-relaxed">
+        請輸入教師密碼以連接 <code class="bg-slate-100 px-1.5 py-0.5 rounded text-xs font-mono">sci-interactive-data</code> 資料庫並查閱學生跨課學習記錄。<br/>
+        <span class="text-xs text-slate-500">Enter teacher password to access cross-lesson student analytics.</span>
+      </p>
+      <form id="authForm" class="space-y-3">
+        <div>
+          <label for="pwdInput" class="block text-xs font-semibold text-slate-700 mb-1">教師密碼 / Teacher Password</label>
+          <input id="pwdInput" type="password" autocomplete="current-password" placeholder="Enter password..."
+            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div id="authError" class="hidden text-xs text-red-600 font-medium">密碼錯誤，請重試 / Incorrect password.</div>
+        <button type="submit"
+          class="w-full py-2.5 px-4 bg-[#1e3a5f] hover:bg-slate-800 text-white font-semibold rounded-lg text-sm transition cursor-pointer">
+          登入儀表板 / Unlock Dashboard
+        </button>
+      </form>
+      <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+        <span>Project: sci-interactive-data</span>
+        <span>v2: Gap Alerts · SVG Batch · Batch AI</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div id="appShell" class="hidden">
+
+    <!-- Top Header -->
+    <header class="bg-[#1e3a5f] text-white shadow-md no-print">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-teal-500/20 border border-teal-400/40 flex items-center justify-center font-bold text-teal-200">
+            📊
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold leading-tight">
+              Sci-Interactive Master Learning Analytics
+              <span class="ml-1 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-teal-500/30 text-teal-100">v2</span>
+            </h1>
+            <p class="text-xs text-slate-300">科學互動課堂跨課學習歷程與報告系統 · Group-Quiz Gap Alerts &amp; SVG Batch Reports</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Connection Status Pill -->
+          <button id="statusPill" type="button" onclick="openDiagnosticsModal()"
+            class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-700/80 text-slate-200 border border-slate-600 hover:bg-slate-700 transition cursor-pointer">
+            <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="statusText">正在探測雲端資料庫 / Probing Firebase...</span>
+          </button>
+
+          <button type="button" onclick="toggleDemoMode()" id="demoBtn"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white transition cursor-pointer">
+            示範數據 / Demo Data
+          </button>
+
+          <label class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition cursor-pointer">
+            匯入 JSON / Import
+            <input type="file" id="jsonImportInput" accept=".json,application/json" class="hidden" onchange="handleJsonImport(event)" />
+          </label>
+
+          <button type="button" onclick="exportAllJson()"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-900 transition cursor-pointer">
+            備份 JSON / Backup
+          </button>
+
+          <button type="button" onclick="exportMasterCsv()"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-900 transition cursor-pointer">
+            匯出 CSV
+          </button>
+
+          <button type="button" onclick="lockDashboard()" title="Lock Console"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-red-700 text-slate-200 transition cursor-pointer">
+            🔒
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Diagnostic Banner -->
+    <div id="alertBanner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 mt-4 no-print">
+      <div id="alertBannerInner" class="rounded-xl p-3.5 text-sm flex flex-wrap items-center justify-between gap-3 border"></div>
+    </div>
+
+    <!-- Global Filter Bar + Tab Nav -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 mt-4 no-print">
+      <div class="card p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <!-- Tabs -->
+        <div class="flex flex-wrap items-center gap-1.5" role="tablist">
+          <button type="button" class="tab-btn active px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            data-tab="overview" onclick="switchTab('overview')">
+            1. 總覽與班別矩陣 / Overview
+          </button>
+          <button type="button" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            data-tab="student" onclick="switchTab('student')">
+            2. 個人與批量報告 / Student Reports
+          </button>
+          <button type="button" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            data-tab="lesson" onclick="switchTab('lesson')">
+            3. 課堂推理檢視 / Lesson Deep-Dive
+          </button>
+          <button type="button" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            data-tab="tools" onclick="switchTab('tools')">
+            4. HTML掃描與名單 / Registry &amp; Scan
+          </button>
+        </div>
+
+        <!-- Global Class Filter -->
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="globalClassFilter" class="text-xs font-semibold text-slate-600">班別 / Class:</label>
+          <select id="globalClassFilter" onchange="onGlobalFilterChange()"
+            class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs sm:text-sm font-semibold bg-white text-slate-800">
+            <option value="ALL">全部班別 / All Classes</option>
+          </select>
+          <span id="dataSourceBadge" class="text-xs px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 font-medium">
+            0 Lessons
+          </span>
+        </div>
+      </div>
+
+      <!-- Lesson Selection Strip -->
+      <div id="lessonFilterStrip" class="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs"></div>
+    </div>
+
+    <!-- ==================== MAIN CONTENT CONTAINER ==================== -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 print-container">
+
+      <!-- ==================== TAB 1: OVERVIEW & MATRIX ==================== -->
+      <section id="tab-overview" class="space-y-5">
+        <!-- 5 KPI Cards (includes Group-Quiz Gap Alerts) -->
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          <div class="card p-4">
+            <div class="text-xs font-semibold text-slate-500">已追蹤課堂 / Lessons</div>
+            <div id="kpiLessons" class="text-2xl font-bold text-[#1e3a5f] mt-1">0</div>
+            <div id="kpiLessonsSub" class="text-xs text-slate-400 mt-1">Firebase /lessons</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs font-semibold text-slate-500">已追蹤學生 / Students</div>
+            <div id="kpiStudents" class="text-2xl font-bold text-teal-700 mt-1">0</div>
+            <div id="kpiStudentsSub" class="text-xs text-slate-400 mt-1">By Class + Class No.</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs font-semibold text-slate-500">平均小測 / Avg 5-Min Quiz</div>
+            <div id="kpiAvgQuiz" class="text-2xl font-bold text-emerald-700 mt-1">--%</div>
+            <div id="kpiAvgQuizSub" class="text-xs text-slate-400 mt-1">Individual Mastery</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs font-semibold text-slate-500">組別成長 / Group Growth</div>
+            <div id="kpiGrowthRate" class="text-2xl font-bold text-indigo-700 mt-1">--%</div>
+            <div id="kpiGrowthSub" class="text-xs text-slate-400 mt-1">Confirm + Revise (v1→v2)</div>
+          </div>
+          <button type="button" onclick="quickFilterGapAlerts()"
+            class="card p-4 text-left hover:border-rose-400 hover:bg-rose-50/40 transition cursor-pointer col-span-2 md:col-span-1">
+            <div class="text-xs font-semibold text-rose-700 flex items-center justify-between">
+              <span>⚠️ 組別-小測落差 / Gap Alerts</span>
+            </div>
+            <div id="kpiGapAlerts" class="text-2xl font-bold text-rose-600 mt-1">0</div>
+            <div id="kpiGapAlertsSub" class="text-[11px] text-slate-500 mt-1">組別達標但個人小測 &lt;50%（點擊篩選）</div>
+          </button>
+        </div>
+
+        <!-- Charts Row + Three Pillars -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="card p-4 lg:col-span-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-800">跨課堂小測趨勢與完成度 / Cross-Lesson Mastery Trend</h2>
+                <p class="text-xs text-slate-500">按課堂顯示個人小測平均分 (%) 與組別成長完成率 (%)</p>
+              </div>
+            </div>
+            <div class="h-64 relative">
+              <canvas id="overviewTrendChart"></canvas>
+            </div>
+          </div>
+
+          <div class="card p-4 flex flex-col justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-slate-800 mb-1">學校周年計劃三大支柱指標</h2>
+              <p class="text-xs text-slate-500 mb-3">School Annual Plan 3 Pillars Snapshot</p>
+              <div class="space-y-3" id="pillarsSummary"></div>
+            </div>
+            <div class="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
+              💡 <strong>落差偵測機制：</strong>當組別完成驗證/修正但個人 5 分鐘小測低於 50%，系統自動標記 <span class="text-rose-600 font-semibold">⚠️ Gap</span>，提示下節實驗安排該生優先動手操作。
+            </div>
+          </div>
+        </div>
+
+        <!-- Side-by-Side Class Comparison Chart (shown automatically when >= 2 classes & ALL selected) -->
+        <div id="classCompareCard" class="hidden card p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-800">跨班同課小測對比 / Side-by-Side Class Comparison (e.g. 2A vs. 2B)</h2>
+              <p class="text-xs text-slate-500">並排比較不同班別於同一互動課堂的個人小測平均分 (%)</p>
+            </div>
+          </div>
+          <div class="h-60 relative">
+            <canvas id="classCompareChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Cross-Lesson Student Mastery Matrix -->
+        <div class="card overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-800">學生跨課學習表現矩陣 / Student × Lesson Mastery Matrix</h2>
+              <p class="text-xs text-slate-500">清楚區分<strong>個人小測 (Quiz %)</strong>與<strong>小組推論狀態 (Group v1→v2)</strong>，自動標示落差學生</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50/70 text-xs font-semibold text-rose-800 cursor-pointer">
+                <input id="matrixGapOnly" type="checkbox" onchange="renderOverviewMatrix()" class="accent-rose-600" />
+                <span>⚠️ 只顯示落差警示 / Gap Only</span>
+              </label>
+              <input id="matrixSearch" type="text" placeholder="搜尋班別/學號/姓名..." oninput="renderOverviewMatrix()"
+                class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-40 focus:outline-none focus:ring-2 focus:ring-teal-600" />
+              <select id="matrixSort" onchange="renderOverviewMatrix()"
+                class="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
+                <option value="id">按班別及學號 / Class &amp; No.</option>
+                <option value="gapFirst">⚠️ 落差警示優先 / Gap Alerts First</option>
+                <option value="avgAsc">平均分 (低至高) / Avg Low→High</option>
+                <option value="avgDesc">平均分 (高至低) / Avg High→Low</option>
+                <option value="lessonsDesc">參與課堂數 / Most Lessons</option>
+              </select>
+              <button type="button" onclick="copyBatchClassAiPrompt()"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer">
+                🤖 批量全班 AI 評語
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead id="matrixThead" class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase"></thead>
+              <tbody id="matrixTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: INDIVIDUAL & BATCH STUDENT REPORTS ==================== -->
+      <section id="tab-student" class="hidden space-y-4">
+        <!-- Student Picker & Report Controls Bar -->
+        <div class="card p-4 space-y-3 no-print">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="studentSelect" class="text-xs font-bold text-slate-700">選擇學生 / Student:</label>
+              <select id="studentSelect" onchange="renderStudentReport()"
+                class="px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold bg-white min-w-[230px]">
+              </select>
+              <button type="button" onclick="stepStudent(-1)" class="px-2.5 py-2 border border-slate-300 rounded-lg text-xs hover:bg-slate-100 cursor-pointer">◀ 上一位</button>
+              <button type="button" onclick="stepStudent(1)" class="px-2.5 py-2 border border-slate-300 rounded-lg text-xs hover:bg-slate-100 cursor-pointer">下一位 ▶</button>
+            </div>
+
+            <!-- Visual Mode Toggle for Weak-English / Student Handouts -->
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50/70 text-xs font-semibold text-teal-900 cursor-pointer">
+              <input id="studentFriendlyToggle" type="checkbox" onchange="renderStudentReport()" class="accent-teal-700" />
+              <span>🎨 學生友善圖表精簡版 / Student-Friendly Visual Mode</span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="copyStudentAiPrompt()"
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-800 text-white transition cursor-pointer">
+                🤖 複製單一學生 AI 提示詞 / Single AI Prompt
+              </button>
+              <button type="button" onclick="copyBatchClassAiPrompt()"
+                class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer shadow-xs">
+                ✨ 批量複製全班 AI 評語提示詞 / Batch Class AI Prompt
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="printSingleStudent()"
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-[#1e3a5f] hover:bg-slate-800 text-white transition cursor-pointer">
+                🖨️ 列印 / 儲存個人 PDF
+              </button>
+              <button type="button" onclick="printBatchClassReports()"
+                class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition cursor-pointer">
+                📚 批量列印全班含圖表 PDF / Batch Print with SVG Charts
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Single Student Printable Report Area -->
+        <div id="studentReportContainer" class="space-y-4"></div>
+
+        <!-- Hidden Batch Print Container (populated only during batch print) -->
+        <div id="batchPrintContainer" class="hidden"></div>
+      </section>
+
+      <!-- ==================== TAB 3: LESSON DEEP-DIVE ==================== -->
+      <section id="tab-lesson" class="hidden space-y-4">
+        <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500">選擇課堂 / Lesson</label>
+              <select id="deepDiveLessonSelect" onchange="onDeepDiveLessonChange()"
+                class="mt-0.5 px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-semibold bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500">班別 / Class</label>
+              <select id="deepDiveClassSelect" onchange="renderLessonDeepDive()"
+                class="mt-0.5 px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-semibold bg-white"></select>
+            </div>
+          </div>
+          <button type="button" onclick="copyLessonAiPrompt()"
+            class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer">
+            🤖 複製本課全班推理數據給 AI 分析 / Copy Class Data for AI
+          </button>
+        </div>
+
+        <div id="deepDiveContent" class="space-y-4"></div>
+      </section>
+
+      <!-- ==================== TAB 4: REGISTRY, HTML SCANNER & NAMES ==================== -->
+      <section id="tab-tools" class="hidden space-y-5">
+        <!-- HTML File Inspector -->
+        <div class="card p-5">
+          <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-800">1. 已建互動課堂 HTML 檔案掃描器 / Built HTML Lesson Scanner</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                上傳你已建立的 <code>@sci-interactive-html-v3</code> HTML 檔案，自動讀取 <code>LESSON_ID</code>、標題與 Firebase 欄位，並立即比對雲端資料庫內的各班記錄。
+              </p>
+            </div>
+            <label class="px-4 py-2 rounded-lg text-xs font-semibold bg-[#1e3a5f] hover:bg-slate-800 text-white transition cursor-pointer">
+              📂 選擇 HTML 檔案 (可多選) / Scan HTML Files
+              <input type="file" id="htmlScanInput" accept=".html,.htm" multiple class="hidden" onchange="handleHtmlScan(event)" />
+            </label>
+          </div>
+          <div id="htmlScanResults" class="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-xl p-4">
+            尚未掃描任何本地 HTML 檔案。上傳檔案後會顯示該課堂的 LESSON_ID、Firebase 同步狀態及已收集之班別數量。
+          </div>
+        </div>
+
+        <!-- Lesson Metadata / Alias Manager -->
+        <div class="card p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-800">2. 課堂名稱與排序管理 / Lesson Title &amp; Order Registry</h2>
+              <p class="text-xs text-slate-500 mt-0.5">為 Firebase 中的 LESSON_ID 設定清晰的中英文標題及日期排序（會儲存於本機瀏覽器，亦可一鍵寫入 Firebase meta）。</p>
+            </div>
+            <button type="button" onclick="saveAllMetaToFirebase()"
+              class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition cursor-pointer">
+              ☁️ 同步標題至 Firebase Meta
+            </button>
+          </div>
+          <div id="lessonRegistryTable" class="overflow-x-auto"></div>
+        </div>
+
+        <!-- Local Student Name Mapper (Privacy-First) -->
+        <div class="card p-5">
+          <h2 class="text-base font-bold text-slate-800">3. 本地學生姓名對照表（私隱保護）/ Local Student Name Mapper</h2>
+          <p class="text-xs text-slate-500 mt-1 mb-3">
+            Firebase 只儲存「班別 + 學號」以保障學生私隱。如需於列印 PDF 報告時顯示學生姓名，可在此貼上名單（格式：<code>班別,學號,姓名</code>，例如 <code>2A,1,陳大文</code>）。資料<strong>只存於本機瀏覽器</strong>，絕不上傳雲端；且批量 AI 提示詞預設僅使用 <code>班別-學號</code> 編號以保障私隱。
+          </p>
+          <textarea id="rosterTextarea" rows="5" placeholder="2A,1,Chan Tai Man 陳大文&#10;2A,2,Lee Siu Ming 李小明&#10;2B,1,Wong Mei Ling 黃美玲"
+            class="w-full p-3 border border-slate-300 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-teal-600"></textarea>
+          <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span id="rosterCountMsg" class="text-xs text-slate-500">已儲存 0 位學生姓名</span>
+            <div class="flex gap-2">
+              <button type="button" onclick="clearRosterNames()" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer">清除名單</button>
+              <button type="button" onclick="saveRosterNames()" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#1e3a5f] text-white hover:bg-slate-800 cursor-pointer">儲存本地名單 / Save Locally</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== DIAGNOSTICS MODAL ==================== -->
+  <div id="diagModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900">Firebase 連線診斷 / Connection Diagnostics</h3>
+        <button type="button" onclick="closeDiagnosticsModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="diagLog" class="bg-slate-900 text-emerald-300 font-mono text-xs p-3.5 rounded-xl max-h-48 overflow-y-auto whitespace-pre-wrap mb-4"></div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">自訂 Database URL 測試 / Custom RTDB URL</label>
+          <div class="flex gap-2">
+            <input id="customDbUrlInput" type="url" placeholder="https://sci-interactive-data-default-rtdb..."
+              class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono" />
+            <button type="button" onclick="testAndSaveCustomUrl()"
+              class="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold cursor-pointer">測試並連線</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-bold text-slate-700">建議 Firebase Realtime Database Rules (JSON)</span>
+            <button type="button" onclick="copyFirebaseRules()" class="text-xs text-teal-700 font-semibold hover:underline cursor-pointer">一鍵複製 / Copy</button>
+          </div>
+          <pre id="rulesSnippet" class="text-[11px] font-mono text-slate-700 bg-white p-2.5 rounded border border-slate-200 overflow-x-auto">{
+  "rules": {
+    "lessons": {
+      ".read": true,
+      ".write": true
+    },
+    "lessonAssets": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== BATCH AI PROMPT PREVIEW MODAL ==================== -->
+  <div id="aiPromptModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full p-6 border border-slate-200 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h3 id="aiPromptModalTitle" class="text-base font-bold text-slate-900">批量 AI 評語提示詞 / Batch Class AI Prompt</h3>
+          <p id="aiPromptModalSub" class="text-xs text-slate-500">已自動隱藏真實姓名（使用 Class-No 編號保障私隱），直接貼到 Gemini 即可一次產出全班評語表。</p>
+        </div>
+        <button type="button" onclick="closeAiPromptModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold cursor-pointer">✕</button>
+      </div>
+      <textarea id="aiPromptPreviewBox" readonly rows="14"
+        class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono text-[11px] text-slate-800 flex-1"></textarea>
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span id="aiPromptStats" class="text-xs text-slate-500"></span>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeAiPromptModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer">關閉</button>
+          <button type="button" onclick="copyFromAiPromptModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">📋 一鍵複製提示詞 / Copy Prompt</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCREENSHOT LIGHTBOX ==================== -->
+  <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4 no-print" onclick="closeLightbox()">
+    <div class="max-w-4xl max-h-[90vh] relative" onclick="event.stopPropagation()">
+      <button type="button" onclick="closeLightbox()" class="absolute -top-9 right-0 text-white text-sm font-bold bg-slate-800 px-3 py-1 rounded-lg cursor-pointer">關閉 ✕</button>
+      <img id="lightboxImg" src="" alt="AI Coaching Screenshot" class="max-w-full max-h-[85vh] rounded-xl shadow-2xl border border-slate-700" />
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg no-print"></div>
+
+  <!-- ==================== JAVASCRIPT APPLICATION ==================== -->
+  <script>
+    // =========================================================================
+    // 1. PRE-CONNECTED FIREBASE CONFIG & CONSTANTS
+    // =========================================================================
+    const FIREBASE_BASE_CONFIG = {
+      // apiKey intentionally omitted: Realtime Database only requires databaseURL & projectId (avoids Google/Gemini API key leak alerts)
+      authDomain: "sci-interactive-data.firebaseapp.com",
+      projectId: "sci-interactive-data",
+      storageBucket: "sci-interactive-data.firebasestorage.app",
+      messagingSenderId: "480852477684",
+      appId: "1:480852477684:web:569f4d05a84c9df478c0a1",
+      measurementId: "G-CHDXC97KLX"
+    };
+
+    const CANDIDATE_DB_URLS = [
+      "https://sci-interactive-data-default-rtdb.asia-southeast1.firebasedatabase.app",
+      "https://sci-interactive-data-default-rtdb.firebaseio.com",
+      "https://sci-interactive-data-default-rtdb.europe-west1.firebasedatabase.app"
+    ];
+
+    const TEACHER_PWD = "swcsciteacher";
+    const GAP_QUIZ_THRESHOLD = 50; // Quiz < 50% while group completed confirmed/revised -> Group-Quiz Gap Alert
+    const LS_CUSTOM_URL = "sci_master_custom_db_url";
+    const LS_LESSON_META = "sci_master_lesson_meta_v1";
+    const LS_ROSTER_NAMES = "sci_master_roster_names_v1";
+    const META_KEYS = new Set(["meta", "_meta", "config", "info", "settings"]);
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      mode: "probing", // 'live' | 'demo' | 'imported' | 'offline' | 'probing'
+      activeDbUrl: null,
+      db: null,
+      liveListenerRef: null,
+      rawLessons: {},
+      liveCache: {},
+      selectedClass: "ALL",
+      selectedLessonIds: new Set(),
+      activeTab: "overview",
+      lessonMetaOverrides: {},
+      rosterNames: {},
+      parsed: {
+        allLessons: [],
+        lessons: [],
+        classes: [],
+        students: {},
+        studentList: []
+      },
+      diagLogs: [],
+      charts: {
+        overviewTrend: null,
+        classCompare: null,
+        deepDiveQuiz: null
+      }
+    };
+
+    // =========================================================================
+    // 3. UTILITIES
+    // =========================================================================
+    function escHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 3000);
+    }
+
+    function addDiagLog(msg) {
+      const ts = new Date().toLocaleTimeString();
+      state.diagLogs.push(`[${ts}] ${msg}`);
+      const logEl = document.getElementById("diagLog");
+      if (logEl) logEl.textContent = state.diagLogs.join("\n");
+    }
+
+    function padClassNo(no) {
+      const cleaned = String(no ?? "").trim().replace(/^#/, "");
+      const num = parseInt(cleaned, 10);
+      if (!isNaN(num) && String(num) === cleaned) {
+        return String(num).padStart(2, "0");
+      }
+      return cleaned || "00";
+    }
+
+    function studentKey(className, classNo) {
+      return `${String(className).trim().toUpperCase()}-${padClassNo(classNo)}`;
+    }
+
+    function formatLessonTitle(lessonId, rawLessonObj) {
+      const local = state.lessonMetaOverrides[lessonId];
+      if (local && local.title) return local.title;
+      const dbMeta = rawLessonObj && rawLessonObj.meta;
+      if (dbMeta && dbMeta.title) return dbMeta.title;
+      return lessonId
+        .replace(/[_-]+/g, " ")
+        .replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function getLessonOrder(lessonId, rawLessonObj) {
+      const local = state.lessonMetaOverrides[lessonId];
+      if (local && local.order !== undefined && local.order !== "") return Number(local.order);
+      const dbMeta = rawLessonObj && rawLessonObj.meta;
+      if (dbMeta && dbMeta.order !== undefined && dbMeta.order !== null) return Number(dbMeta.order);
+      return 999;
+    }
+
+    function getLessonDate(lessonId, rawLessonObj) {
+      const local = state.lessonMetaOverrides[lessonId];
+      if (local && local.date) return local.date;
+      const dbMeta = rawLessonObj && rawLessonObj.meta;
+      if (dbMeta && dbMeta.date) return dbMeta.date;
+      return "";
+    }
+
+    function scoreBadgeClass(pct) {
+      if (pct === null || pct === undefined || isNaN(pct)) return "score-none";
+      if (pct >= 75) return "score-high";
+      if (pct >= 50) return "score-mid";
+      return "score-low";
+    }
+
+    function safeArray(val) {
+      if (!val) return [];
+      if (Array.isArray(val)) return val.filter(v => v !== null && v !== undefined && v !== "");
+      if (typeof val === "string") {
+        return val.split(/[,;\s、]+/).map(s => s.trim()).filter(Boolean);
+      }
+      if (typeof val === "object") {
+        return Object.values(val).filter(v => v !== null && v !== undefined && v !== "");
+      }
+      return [];
+    }
+
+    function extractFirstString(obj, keys) {
+      if (!obj || typeof obj !== "object") return "";
+      for (const k of keys) {
+        const v = obj[k];
+        if (typeof v === "string" && v.trim()) return v.trim();
+        if (v && typeof v === "object" && typeof v.text === "string" && v.text.trim()) return v.text.trim();
+        if (v && typeof v === "object" && typeof v.conclusion === "string" && v.conclusion.trim()) return v.conclusion.trim();
+      }
+      return "";
+    }
+
+    function findScreenshotUrl(obj) {
+      if (!obj || typeof obj !== "object") return "";
+      const directKeys = ["aiScreenshot", "screenshot", "screenshotData", "image", "imageData", "debugImage"];
+      for (const k of directKeys) {
+        if (typeof obj[k] === "string" && obj[k].startsWith("data:image/")) return obj[k];
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === "string" && v.startsWith("data:image/")) return v;
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          for (const sv of Object.values(v)) {
+            if (typeof sv === "string" && sv.startsWith("data:image/")) return sv;
+          }
+        }
+      }
+      return "";
+    }
+
+    function truncateText(str, maxLen) {
+      if (!str) return "";
+      const clean = String(str).replace(/\s+/g, " ").trim();
+      return clean.length > maxLen ? clean.slice(0, maxLen - 1) + "…" : clean;
+    }
+
+    // =========================================================================
+    // 4. AUTHENTICATION & STARTUP
+    // =========================================================================
+    function initAuth() {
+      if (sessionStorage.getItem("sci_master_unlocked") === "1") {
+        unlockApp();
+      }
+      document.getElementById("authForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = document.getElementById("pwdInput").value.trim();
+        if (val === TEACHER_PWD) {
+          sessionStorage.setItem("sci_master_unlocked", "1");
+          document.getElementById("authError").classList.add("hidden");
+          unlockApp();
+        } else {
+          document.getElementById("authError").classList.remove("hidden");
+        }
+      });
+    }
+
+    function unlockApp() {
+      document.getElementById("authGate").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+      loadLocalPreferences();
+      connectFirebaseAutoProbe();
+    }
+
+    function lockDashboard() {
+      sessionStorage.removeItem("sci_master_unlocked");
+      document.getElementById("pwdInput").value = "";
+      document.getElementById("appShell").classList.add("hidden");
+      document.getElementById("authGate").classList.remove("hidden");
+    }
+
+    function loadLocalPreferences() {
+      try {
+        const savedMeta = localStorage.getItem(LS_LESSON_META);
+        if (savedMeta) state.lessonMetaOverrides = JSON.parse(savedMeta);
+      } catch (e) {}
+      try {
+        const savedRoster = localStorage.getItem(LS_ROSTER_NAMES);
+        if (savedRoster) state.rosterNames = JSON.parse(savedRoster);
+      } catch (e) {}
+      refreshRosterTextarea();
+    }
+
+    // =========================================================================
+    // 5. FIREBASE MULTI-REGION AUTO-PROBE & LIVE LISTENER
+    // =========================================================================
+    function setStatusPill(mode, text) {
+      const dot = document.getElementById("statusDot");
+      const label = document.getElementById("statusText");
+      dot.className = "w-2.5 h-2.5 rounded-full";
+      if (mode === "live") dot.classList.add("bg-emerald-400");
+      else if (mode === "demo") dot.classList.add("bg-sky-400");
+      else if (mode === "imported") dot.classList.add("bg-violet-400");
+      else if (mode === "probing") dot.classList.add("bg-amber-400", "animate-pulse");
+      else dot.classList.add("bg-red-400");
+      label.textContent = text;
+    }
+
+    function showBanner(type, htmlContent) {
+      const wrap = document.getElementById("alertBanner");
+      const inner = document.getElementById("alertBannerInner");
+      wrap.classList.remove("hidden");
+      inner.className = "rounded-xl p-3.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 border";
+      if (type === "warn") inner.classList.add("bg-amber-50", "border-amber-300", "text-amber-900");
+      else if (type === "error") inner.classList.add("bg-red-50", "border-red-300", "text-red-900");
+      else inner.classList.add("bg-sky-50", "border-sky-300", "text-sky-900");
+      inner.innerHTML = htmlContent;
+    }
+
+    function hideBanner() {
+      document.getElementById("alertBanner").classList.add("hidden");
+    }
+
+    async function probeUrl(url) {
+      const clean = url.replace(/\/+$/, "");
+      const testEndpoint = `${clean}/lessons.json?shallow=true`;
+      addDiagLog(`Probing ${testEndpoint} ...`);
+      try {
+        const res = await fetch(testEndpoint, { method: "GET", cache: "no-store" });
+        addDiagLog(`  -> HTTP ${res.status} ${res.statusText}`);
+        return { url: clean, ok: res.ok, status: res.status };
+      } catch (err) {
+        addDiagLog(`  -> Network error: ${err.message}`);
+        return { url: clean, ok: false, status: 0, error: err.message };
+      }
+    }
+
+    async function connectFirebaseAutoProbe() {
+      setStatusPill("probing", "探測雲端資料庫 / Probing Firebase...");
+      const customUrl = localStorage.getItem(LS_CUSTOM_URL);
+      const urls = [];
+      if (customUrl) urls.push(customUrl);
+      CANDIDATE_DB_URLS.forEach(u => { if (!urls.includes(u)) urls.push(u); });
+
+      let chosen = null;
+      let lastErrorStatus = 0;
+
+      for (const u of urls) {
+        const result = await probeUrl(u);
+        if (result.ok) {
+          chosen = result.url;
+          break;
+        }
+        if (result.status === 401 || result.status === 403) {
+          lastErrorStatus = result.status;
+          chosen = null;
+        }
+      }
+
+      if (!chosen) {
+        state.mode = "offline";
+        setStatusPill("offline", lastErrorStatus ? `權限受限 (${lastErrorStatus}) / Rules Error` : "未連接雲端 / Offline");
+        showBanner("error", `
+          <div>
+            <strong>無法讀取 Firebase /lessons：</strong>
+            ${lastErrorStatus === 401 || lastErrorStatus === 403
+              ? "資料庫規則拒絕讀取 (401/403)。請點擊右側開啟診斷視窗並複製規則。"
+              : "未能探測到有效資料庫節點，或目前沒有網絡連線。你可以先點擊「示範數據」預覽 2A/2B 落差偵測與 SVG 批量報告功能。"}
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="openDiagnosticsModal()" class="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer">開啟診斷 / Diagnostics</button>
+            <button type="button" onclick="toggleDemoMode()" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer">載入示範數據 / Demo</button>
+          </div>
+        `);
+        recomputeAndRender();
+        return;
+      }
+
+      state.activeDbUrl = chosen;
+      document.getElementById("customDbUrlInput").value = chosen;
+      attachFirebaseListener(chosen);
+    }
+
+    function attachFirebaseListener(dbUrl) {
+      try {
+        if (state.liveListenerRef) state.liveListenerRef.off();
+        const appName = "sciMasterAppV2_" + Date.now();
+        const cfg = Object.assign({}, FIREBASE_BASE_CONFIG, { databaseURL: dbUrl });
+        const app = firebase.initializeApp(cfg, appName);
+        state.db = app.database();
+        const ref = state.db.ref("lessons");
+        state.liveListenerRef = ref;
+
+        addDiagLog(`Attaching live listener on ${dbUrl}/lessons ...`);
+        ref.on("value", (snap) => {
+          const val = snap.val() || {};
+          state.liveCache = val;
+          if (state.mode !== "demo" && state.mode !== "imported") {
+            state.mode = "live";
+            state.rawLessons = val;
+            const lessonCount = Object.keys(val).length;
+            setStatusPill("live", `雲端即時同步 / Cloud Sync Active (${lessonCount} 課)`);
+            if (lessonCount === 0) {
+              showBanner("info", `
+                <div>
+                  <strong>已成功連接 Firebase (sci-interactive-data)</strong>，但目前 <code>/lessons</code> 尚無任何學生課堂記錄。
+                  點擊右側「預覽示範數據」可立即測試 2A/2B 跨班比較、落差警示與 SVG 批量列印！
+                </div>
+                <button type="button" onclick="toggleDemoMode()" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer">預覽示範數據 / Preview Demo</button>
+              `);
+            } else {
+              hideBanner();
+            }
+            recomputeAndRender();
+          }
+        }, (err) => {
+          addDiagLog(`Firebase listener error: ${err.message}`);
+          state.mode = "offline";
+          setStatusPill("offline", "監聽錯誤 / Listener Error");
+        });
+      } catch (err) {
+        addDiagLog(`Firebase init failed: ${err.message}`);
+        state.mode = "offline";
+        setStatusPill("offline", "初始化失敗 / Init Failed");
+      }
+    }
+
+    // On-demand fetch for separated /lessonAssets/{lessonId}/{className}/{groupId}
+    async function openExternalAsset(lessonId, className, groupId) {
+      if (!state.db || state.mode !== "live") {
+        showToast("請在雲端連線狀態下載入外部截圖資源");
+        return;
+      }
+      try {
+        showToast("正在載入截圖 / Loading screenshot...");
+        const snap = await state.db.ref(`lessonAssets/${lessonId}/${className}/${groupId}`).once("value");
+        const val = snap.val();
+        const src = typeof val === "string" ? val : findScreenshotUrl(val);
+        if (src) openLightbox(src);
+        else showToast("此組別於 /lessonAssets 未找到截圖");
+      } catch (err) {
+        showToast("載入截圖失敗: " + err.message);
+      }
+    }
+
+    // =========================================================================
+    // 6. SCHEMA-AGNOSTIC DATA NORMALIZER & GROUP-QUIZ GAP ENGINE
+    // =========================================================================
+    function extractGroupRecord(rawGroup, groupId) {
+      const g = rawGroup && typeof rawGroup === "object" ? rawGroup : {};
+      const members = safeArray(g.members || g.memberNos || g.students || g.classNos).map(padClassNo);
+
+      const v1Text = extractFirstString(g, [
+        "v1Conclusion", "conclusionV1", "initialConclusion", "step1Conclusion",
+        "prediction", "v1", "conclusion", "reasoning", "initialModel", "hypothesis"
+      ]);
+      const v2Text = extractFirstString(g, [
+        "v2Conclusion", "conclusionV2", "revisedConclusion", "step3Conclusion",
+        "v2", "revisedModel", "finalConclusion", "reflection", "growthNote"
+      ]);
+
+      let socraticText = "";
+      if (typeof g.socraticAnswer === "string") socraticText = g.socraticAnswer.trim();
+      else if (typeof g.socratic === "string") socraticText = g.socratic.trim();
+      else if (g.socraticAnswer && typeof g.socraticAnswer === "object") {
+        socraticText = Object.entries(g.socraticAnswer).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" | ");
+      } else if (g.socratic && typeof g.socratic === "object") {
+        socraticText = Object.entries(g.socratic).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" | ");
+      }
+
+      const tags = [
+        ...safeArray(g.reflectionTags),
+        ...safeArray(g.mistakeTags),
+        ...safeArray(g.errorTags),
+        ...safeArray(g.tags)
+      ];
+
+      const modeHint = String(g.step3Mode || g.growthMode || g.mode || g.status || "").toLowerCase();
+      let growthStatus = "empty";
+      if (modeHint.includes("revise") || modeHint.includes("v2") || (v2Text && v2Text !== v1Text)) {
+        growthStatus = "revised";
+      } else if (modeHint.includes("confirm") || g.confirmed === true || g.step3Confirmed === true) {
+        growthStatus = "confirmed";
+      } else if (v1Text || Object.keys(g).length > 0) {
+        growthStatus = "initial";
+      }
+
+      let attemptCount = 0;
+      const attemptSource = g.attempts || g.attemptLog || g.trials || g.launches;
+      if (Array.isArray(attemptSource)) attemptCount = attemptSource.length;
+      else if (attemptSource && typeof attemptSource === "object") attemptCount = Object.keys(attemptSource).length;
+
+      const obsBits = [];
+      const obsSource = g.observations || g.samples || g.results || g.labData || g.measurements;
+      if (obsSource && typeof obsSource === "object") {
+        Object.entries(obsSource).forEach(([k, v]) => {
+          if (v === null || v === undefined) return;
+          if (typeof v === "object") {
+            const sub = Object.entries(v)
+              .filter(([sk, sv]) => typeof sv !== "object" && !String(sv).startsWith("data:image"))
+              .map(([sk, sv]) => `${sk}=${sv}`)
+              .join(", ");
+            if (sub) obsBits.push(`${k}: (${sub})`);
+          } else if (!String(v).startsWith("data:image")) {
+            obsBits.push(`${k}: ${v}`);
+          }
+        });
+      }
+
+      const screenshotUrl = findScreenshotUrl(g);
+      const hasExternalAsset = Boolean(g.hasAsset || g.assetRef || g.screenshotRef);
+      const updatedAt = g.updatedAt || g.timestamp || g.savedAt || null;
+
+      return {
+        groupId: String(groupId),
+        members,
+        v1Text,
+        v2Text,
+        socraticText,
+        tags,
+        growthStatus,
+        attemptCount,
+        obsSummary: obsBits.join(" ; "),
+        screenshotUrl,
+        hasExternalAsset,
+        updatedAt,
+        raw: g
+      };
+    }
+
+    function extractQuizRecord(rawQuiz, classNoKey) {
+      const q = rawQuiz && typeof rawQuiz === "object" ? rawQuiz : {};
+      const classNo = padClassNo(q.classNo || classNoKey);
+      const groupId = q.groupId !== undefined && q.groupId !== null && q.groupId !== "" ? String(q.groupId)
+                    : (q.group !== undefined && q.group !== null && q.group !== "" ? String(q.group) : "");
+
+      let score = typeof q.score === "number" ? q.score : (q.score !== undefined ? Number(q.score) : null);
+      let total = typeof q.total === "number" ? q.total : (q.maxScore !== undefined ? Number(q.maxScore) : null);
+
+      const answers = q.answers || q.responses || q.details || null;
+      if (total === null || isNaN(total) || total <= 0) {
+        if (Array.isArray(answers)) total = answers.length;
+        else if (answers && typeof answers === "object") total = Object.keys(answers).length;
+      }
+
+      let pct = null;
+      if (typeof q.percentage === "number" && !isNaN(q.percentage)) {
+        pct = Math.round(q.percentage);
+      } else if (score !== null && !isNaN(score) && total && total > 0) {
+        pct = Math.round((score / total) * 100);
+      }
+
+      return {
+        classNo,
+        groupId,
+        score: (score !== null && !isNaN(score)) ? score : null,
+        total: (total !== null && !isNaN(total)) ? total : null,
+        pct,
+        answers,
+        timestamp: q.timestamp || q.updatedAt || null
+      };
+    }
+
+    function extractPeerReviews(rawPeerReviews) {
+      const byGroup = {};
+      const givenByStudent = {};
+      const givenByGroup = {};
+
+      if (!rawPeerReviews || typeof rawPeerReviews !== "object") {
+        return { byGroup, givenByStudent, givenByGroup };
+      }
+
+      Object.entries(rawPeerReviews).forEach(([groupId, entry]) => {
+        if (!entry || typeof entry !== "object") return;
+        let likes = 0;
+        if (typeof entry.likes === "number") likes = entry.likes;
+        else if (typeof entry.votes === "number") likes = entry.votes;
+        else if (Array.isArray(entry.likes)) likes = entry.likes.length;
+        else if (entry.likes && typeof entry.likes === "object") {
+          likes = Object.keys(entry.likes).length;
+          Object.keys(entry.likes).forEach(liker => {
+            const p = padClassNo(liker);
+            if (/^\d{2}$/.test(p)) givenByStudent[p] = (givenByStudent[p] || 0) + 1;
+          });
+        }
+
+        const comments = [];
+        const rawComments = entry.comments || entry.feedback || entry.notes;
+        const list = Array.isArray(rawComments)
+          ? rawComments
+          : (rawComments && typeof rawComments === "object" ? Object.values(rawComments) : []);
+
+        list.forEach(c => {
+          if (!c) return;
+          if (typeof c === "string") {
+            comments.push({ text: c, author: "", tag: "" });
+          } else if (typeof c === "object") {
+            const text = c.text || c.comment || c.message || "";
+            const tag = c.tag || (Array.isArray(c.tags) ? c.tags.join(", ") : "");
+            const authorClassNo = c.authorClassNo || c.classNo || "";
+            const authorGroup = c.authorGroup || c.fromGroup || "";
+            const author = c.author || (authorClassNo ? `#${authorClassNo}` : (authorGroup ? `G${authorGroup}` : ""));
+            if (text || tag) comments.push({ text, tag, author, authorClassNo, authorGroup });
+            if (authorClassNo) {
+              const p = padClassNo(authorClassNo);
+              givenByStudent[p] = (givenByStudent[p] || 0) + 1;
+            }
+            if (authorGroup) {
+              const ag = String(authorGroup);
+              givenByGroup[ag] = (givenByGroup[ag] || 0) + 1;
+            }
+          }
+        });
+
+        byGroup[String(groupId)] = { likes, comments };
+      });
+
+      return { byGroup, givenByStudent, givenByGroup };
+    }
+
+    function recomputeAndRender() {
+      const raw = state.rawLessons || {};
+      const lessonIds = Object.keys(raw).filter(k => raw[k] && typeof raw[k] === "object");
+
+      lessonIds.sort((a, b) => {
+        const oa = getLessonOrder(a, raw[a]);
+        const ob = getLessonOrder(b, raw[b]);
+        if (oa !== ob) return oa - ob;
+        const da = getLessonDate(a, raw[a]);
+        const db = getLessonDate(b, raw[b]);
+        if (da && db && da !== db) return da.localeCompare(db);
+        return a.localeCompare(b);
+      });
+
+      const classSet = new Set();
+      const parsedLessons = [];
+
+      lessonIds.forEach(lessonId => {
+        const lessonNode = raw[lessonId];
+        const title = formatLessonTitle(lessonId, lessonNode);
+        const date = getLessonDate(lessonId, lessonNode);
+        const classNodes = {};
+
+        Object.entries(lessonNode).forEach(([key, val]) => {
+          if (META_KEYS.has(key.toLowerCase())) return;
+          if (!val || typeof val !== "object") return;
+          const cls = String(key).trim().toUpperCase();
+          classSet.add(cls);
+
+          const groups = {};
+          if (val.groups && typeof val.groups === "object") {
+            Object.entries(val.groups).forEach(([gid, gdata]) => {
+              if (gdata && typeof gdata === "object") {
+                groups[String(gid)] = extractGroupRecord(gdata, gid);
+              }
+            });
+          }
+
+          const quizzes = {};
+          if (val.quizzes && typeof val.quizzes === "object") {
+            Object.entries(val.quizzes).forEach(([cno, qdata]) => {
+              if (qdata && typeof qdata === "object") {
+                const rec = extractQuizRecord(qdata, cno);
+                quizzes[rec.classNo] = rec;
+              }
+            });
+          }
+
+          const peer = extractPeerReviews(val.peerReviews);
+          const groupCount = (val.control && val.control.groupCount) ? Number(val.control.groupCount) : 9;
+
+          classNodes[cls] = { groups, quizzes, peer, groupCount, control: val.control || {} };
+        });
+
+        parsedLessons.push({ lessonId, title, date, classes: classNodes });
+      });
+
+      const classes = Array.from(classSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      const activeLessons = parsedLessons.filter(l =>
+        state.selectedLessonIds.size === 0 || state.selectedLessonIds.has(l.lessonId)
+      );
+
+      const studentsMap = {};
+      function ensureStudent(cls, cno) {
+        const key = studentKey(cls, cno);
+        if (!studentsMap[key]) {
+          studentsMap[key] = {
+            key,
+            className: cls,
+            classNo: padClassNo(cno),
+            name: state.rosterNames[key] || "",
+            records: {},
+            quizScores: [],
+            lessonsParticipated: 0,
+            revisedCount: 0,
+            confirmedCount: 0,
+            gapCount: 0,
+            gapLessons: [],
+            interactionsReceived: 0,
+            interactionsGiven: 0
+          };
+        }
+        return studentsMap[key];
+      }
+
+      activeLessons.forEach(lesson => {
+        Object.entries(lesson.classes).forEach(([cls, clsData]) => {
+          if (state.selectedClass !== "ALL" && cls !== state.selectedClass) return;
+
+          const studentToGroup = {};
+          Object.entries(clsData.groups).forEach(([gid, grec]) => {
+            grec.members.forEach(cno => {
+              studentToGroup[cno] = { groupId: gid, inferred: false };
+              ensureStudent(cls, cno);
+            });
+          });
+          Object.entries(clsData.quizzes).forEach(([cno, qrec]) => {
+            ensureStudent(cls, cno);
+            if (!studentToGroup[cno] && qrec.groupId) {
+              studentToGroup[cno] = { groupId: qrec.groupId, inferred: true };
+            }
+          });
+
+          const seenInLesson = new Set([
+            ...Object.keys(studentToGroup),
+            ...Object.keys(clsData.quizzes)
+          ]);
+
+          seenInLesson.forEach(cno => {
+            const stu = ensureStudent(cls, cno);
+            const gLink = studentToGroup[cno] || null;
+            const groupRec = (gLink && clsData.groups[gLink.groupId]) ? clsData.groups[gLink.groupId] : null;
+            const quizRec = clsData.quizzes[cno] || null;
+            const peerReceived = (gLink && clsData.peer.byGroup[gLink.groupId])
+              ? clsData.peer.byGroup[gLink.groupId]
+              : { likes: 0, comments: [] };
+            const givenPersonal = clsData.peer.givenByStudent[cno] || 0;
+            const givenGroup = (gLink && clsData.peer.givenByGroup[gLink.groupId]) || 0;
+
+            // Group-Quiz Gap Detection: group completed confirmed/revised, individual quiz < 50%
+            const isGroupComplete = Boolean(groupRec && (groupRec.growthStatus === "confirmed" || groupRec.growthStatus === "revised"));
+            const isQuizLow = Boolean(quizRec && quizRec.pct !== null && quizRec.pct < GAP_QUIZ_THRESHOLD);
+            const hasGroupQuizGap = isGroupComplete && isQuizLow;
+
+            stu.records[lesson.lessonId] = {
+              lessonId: lesson.lessonId,
+              lessonTitle: lesson.title,
+              lessonDate: lesson.date,
+              groupId: gLink ? gLink.groupId : "",
+              groupInferred: gLink ? gLink.inferred : false,
+              group: groupRec,
+              quiz: quizRec,
+              hasGroupQuizGap,
+              peerReceived,
+              peerGivenCount: givenPersonal || givenGroup
+            };
+
+            stu.lessonsParticipated += 1;
+            if (quizRec && quizRec.pct !== null) stu.quizScores.push(quizRec.pct);
+            if (groupRec) {
+              if (groupRec.growthStatus === "revised") stu.revisedCount += 1;
+              if (groupRec.growthStatus === "confirmed") stu.confirmedCount += 1;
+            }
+            if (hasGroupQuizGap) {
+              stu.gapCount += 1;
+              stu.gapLessons.push(lesson.title);
+            }
+            stu.interactionsReceived += (peerReceived.likes || 0) + (peerReceived.comments ? peerReceived.comments.length : 0);
+            stu.interactionsGiven += (givenPersonal || givenGroup);
+          });
+        });
+      });
+
+      const studentList = Object.values(studentsMap).map(s => {
+        s.avgQuiz = s.quizScores.length > 0
+          ? Math.round(s.quizScores.reduce((a, b) => a + b, 0) / s.quizScores.length)
+          : null;
+        return s;
+      }).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+
+      state.parsed = {
+        allLessons: parsedLessons,
+        lessons: activeLessons,
+        classes,
+        students: studentsMap,
+        studentList
+      };
+
+      syncFilterControls();
+      renderActiveTab();
+    }
+
+    // =========================================================================
+    // 7. FILTER CONTROLS & TAB ROUTING
+    // =========================================================================
+    function syncFilterControls() {
+      const clsSelect = document.getElementById("globalClassFilter");
+      const prevCls = state.selectedClass;
+      clsSelect.innerHTML = `<option value="ALL">全部班別 / All Classes (${state.parsed.classes.length})</option>` +
+        state.parsed.classes.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join("");
+      clsSelect.value = state.parsed.classes.includes(prevCls) ? prevCls : "ALL";
+      state.selectedClass = clsSelect.value;
+
+      document.getElementById("dataSourceBadge").textContent =
+        `${state.parsed.lessons.length}/${state.parsed.allLessons.length} 課 · ${state.parsed.studentList.length} 位學生`;
+
+      const strip = document.getElementById("lessonFilterStrip");
+      if (state.parsed.allLessons.length === 0) {
+        strip.innerHTML = "";
+      } else {
+        const allActive = state.selectedLessonIds.size === 0;
+        let html = `<span class="text-slate-500 font-semibold mr-1">篩選課堂 / Lessons:</span>`;
+        html += `<button type="button" onclick="clearLessonFilter()" class="px-2.5 py-1 rounded-full font-semibold cursor-pointer transition ${allActive ? "bg-[#1e3a5f] text-white" : "bg-white border border-slate-300 text-slate-600 hover:bg-slate-100"}">全部 (${state.parsed.allLessons.length})</button>`;
+        state.parsed.allLessons.forEach(l => {
+          const isSelected = state.selectedLessonIds.has(l.lessonId);
+          html += `<button type="button" data-lid="${escHtml(l.lessonId)}" onclick="toggleLessonFilter(this.dataset.lid)"
+            class="px-2.5 py-1 rounded-full font-semibold cursor-pointer transition ${isSelected ? "bg-teal-700 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}">
+            ${escHtml(l.title)}
+          </button>`;
+        });
+        strip.innerHTML = html;
+      }
+
+      const stuSelect = document.getElementById("studentSelect");
+      const prevStu = stuSelect.value;
+      if (state.parsed.studentList.length === 0) {
+        stuSelect.innerHTML = `<option value="">-- 無學生記錄 / No Students --</option>`;
+      } else {
+        stuSelect.innerHTML = state.parsed.studentList.map(s => {
+          const gapPrefix = s.gapCount > 0 ? "⚠️ " : "";
+          const label = `${gapPrefix}${s.key}${s.name ? " " + s.name : ""} (${s.avgQuiz !== null ? s.avgQuiz + "%" : "No Quiz"})`;
+          return `<option value="${escHtml(s.key)}">${escHtml(label)}</option>`;
+        }).join("");
+        if (state.parsed.students[prevStu]) stuSelect.value = prevStu;
+      }
+
+      const ddLesson = document.getElementById("deepDiveLessonSelect");
+      const prevDdLesson = ddLesson.value;
+      ddLesson.innerHTML = state.parsed.allLessons.length === 0
+        ? `<option value="">-- 無課堂 --</option>`
+        : state.parsed.allLessons.map(l => `<option value="${escHtml(l.lessonId)}">${escHtml(l.title)}</option>`).join("");
+      if (state.parsed.allLessons.some(l => l.lessonId === prevDdLesson)) {
+        ddLesson.value = prevDdLesson;
+      }
+      syncDeepDiveClassDropdown();
+    }
+
+    function syncDeepDiveClassDropdown() {
+      const ddLessonId = document.getElementById("deepDiveLessonSelect").value;
+      const ddCls = document.getElementById("deepDiveClassSelect");
+      const prevCls = ddCls.value;
+      const lesson = state.parsed.allLessons.find(l => l.lessonId === ddLessonId);
+      const clsList = lesson ? Object.keys(lesson.classes).sort((a,b) => a.localeCompare(b, undefined, { numeric: true })) : [];
+      ddCls.innerHTML = clsList.length === 0
+        ? `<option value="">-- 無班別 --</option>`
+        : clsList.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join("");
+      if (clsList.includes(prevCls)) ddCls.value = prevCls;
+      else if (state.selectedClass !== "ALL" && clsList.includes(state.selectedClass)) ddCls.value = state.selectedClass;
+    }
+
+    function onGlobalFilterChange() {
+      state.selectedClass = document.getElementById("globalClassFilter").value;
+      recomputeAndRender();
+    }
+
+    function toggleLessonFilter(lessonId) {
+      if (state.selectedLessonIds.has(lessonId)) state.selectedLessonIds.delete(lessonId);
+      else state.selectedLessonIds.add(lessonId);
+      recomputeAndRender();
+    }
+
+    function clearLessonFilter() {
+      state.selectedLessonIds.clear();
+      recomputeAndRender();
+    }
+
+    function quickFilterGapAlerts() {
+      const cb = document.getElementById("matrixGapOnly");
+      cb.checked = !cb.checked;
+      if (cb.checked) document.getElementById("matrixSort").value = "gapFirst";
+      renderOverviewMatrix();
+      document.getElementById("matrixThead").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+      });
+      ["overview", "student", "lesson", "tools"].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tabName);
+      });
+      renderActiveTab();
+    }
+
+    function renderActiveTab() {
+      if (state.activeTab === "overview") renderOverview();
+      else if (state.activeTab === "student") renderStudentReport();
+      else if (state.activeTab === "lesson") renderLessonDeepDive();
+      else if (state.activeTab === "tools") renderLessonRegistry();
+    }
+
+    // =========================================================================
+    // 8. TAB 1: OVERVIEW, KPIs, TREND CHART, CLASS COMPARISON & MASTERY MATRIX
+    // =========================================================================
+    function renderOverview() {
+      const lessons = state.parsed.lessons;
+      const students = state.parsed.studentList;
+
+      document.getElementById("kpiLessons").textContent = lessons.length;
+      document.getElementById("kpiLessonsSub").textContent = `${state.parsed.classes.length} 個班別 / Classes`;
+      document.getElementById("kpiStudents").textContent = students.length;
+      document.getElementById("kpiStudentsSub").textContent = state.selectedClass === "ALL" ? "跨班合計 / All Classes" : `班別 ${state.selectedClass}`;
+
+      const gapStudents = students.filter(s => s.gapCount > 0);
+      const totalGapInstances = students.reduce((sum, s) => sum + s.gapCount, 0);
+      document.getElementById("kpiGapAlerts").textContent = gapStudents.length;
+      document.getElementById("kpiGapAlertsSub").textContent = gapStudents.length
+        ? `${gapStudents.length} 位學生共 ${totalGapInstances} 次落差（點擊篩選）`
+        : "目前無個人-組別落差警示";
+
+      const allQuizPcts = [];
+      let totalGroups = 0, revisedGroups = 0, confirmedGroups = 0, totalPeerLikes = 0, totalPeerComments = 0, totalAttempts = 0;
+
+      const trendLabels = [];
+      const trendAvgQuiz = [];
+      const trendGrowthPct = [];
+
+      lessons.forEach(lesson => {
+        const lQuiz = [];
+        let lGroups = 0, lGrowthDone = 0;
+
+        Object.entries(lesson.classes).forEach(([cls, clsData]) => {
+          if (state.selectedClass !== "ALL" && cls !== state.selectedClass) return;
+
+          Object.values(clsData.quizzes).forEach(q => {
+            if (q.pct !== null) {
+              allQuizPcts.push(q.pct);
+              lQuiz.push(q.pct);
+            }
+          });
+
+          Object.values(clsData.groups).forEach(g => {
+            if (g.growthStatus !== "empty") {
+              totalGroups++;
+              lGroups++;
+              totalAttempts += g.attemptCount || 0;
+              if (g.growthStatus === "revised") { revisedGroups++; lGrowthDone++; }
+              else if (g.growthStatus === "confirmed") { confirmedGroups++; lGrowthDone++; }
+            }
+          });
+
+          Object.values(clsData.peer.byGroup).forEach(p => {
+            totalPeerLikes += p.likes || 0;
+            totalPeerComments += (p.comments ? p.comments.length : 0);
+          });
+        });
+
+        trendLabels.push(lesson.title.length > 22 ? lesson.title.slice(0, 20) + "…" : lesson.title);
+        trendAvgQuiz.push(lQuiz.length ? Math.round(lQuiz.reduce((a,b) => a+b, 0) / lQuiz.length) : null);
+        trendGrowthPct.push(lGroups ? Math.round((lGrowthDone / lGroups) * 100) : 0);
+      });
+
+      const overallAvg = allQuizPcts.length ? Math.round(allQuizPcts.reduce((a,b) => a+b, 0) / allQuizPcts.length) : null;
+      const growthRate = totalGroups ? Math.round(((revisedGroups + confirmedGroups) / totalGroups) * 100) : null;
+      const masteryCount = allQuizPcts.filter(p => p >= 75).length;
+      const masteryRate = allQuizPcts.length ? Math.round((masteryCount / allQuizPcts.length) * 100) : 0;
+
+      document.getElementById("kpiAvgQuiz").textContent = overallAvg !== null ? `${overallAvg}%` : "--%";
+      document.getElementById("kpiAvgQuizSub").textContent = `${allQuizPcts.length} 份小測 · 達標(≥75%): ${masteryRate}%`;
+      document.getElementById("kpiGrowthRate").textContent = growthRate !== null ? `${growthRate}%` : "--%";
+      document.getElementById("kpiGrowthSub").textContent = `修正 v1→v2: ${revisedGroups} 組 · 確認無誤: ${confirmedGroups} 組`;
+
+      document.getElementById("pillarsSummary").innerHTML = `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+          <div class="flex justify-between items-center">
+            <span class="text-xs font-bold text-amber-900">🌱 容錯文化 / Embracing Mistakes</span>
+            <span class="text-xs font-bold text-amber-800">${revisedGroups} 次組別修正</span>
+          </div>
+          <p class="text-[11px] text-amber-800/80 mt-1">互評讚賞 ${totalPeerLikes} 次 · 留言回饋 ${totalPeerComments} 則 ${totalAttempts ? `· 模擬嘗試 ${totalAttempts} 次` : ""}</p>
+        </div>
+        <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+          <div class="flex justify-between items-center">
+            <span class="text-xs font-bold text-indigo-900">📈 看得見的成長 / Visible Growth</span>
+            <span class="text-xs font-bold text-indigo-800">${growthRate !== null ? growthRate + "%" : "--"}</span>
+          </div>
+          <p class="text-[11px] text-indigo-800/80 mt-1">共 ${totalGroups} 組參與：${confirmedGroups} 組驗證正確，${revisedGroups} 組完成 v1→v2 診斷修正</p>
+        </div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+          <div class="flex justify-between items-center">
+            <span class="text-xs font-bold text-emerald-900">🎯 刻意練習 / Deliberate Practice</span>
+            <span class="text-xs font-bold text-emerald-800">${masteryRate}% 達標</span>
+          </div>
+          <p class="text-[11px] text-emerald-800/80 mt-1">${masteryCount}/${allQuizPcts.length} 人次於最後 5 分鐘個人小測達 75% 以上</p>
+        </div>
+      `;
+
+      const ctx = document.getElementById("overviewTrendChart").getContext("2d");
+      if (state.charts.overviewTrend) state.charts.overviewTrend.destroy();
+      state.charts.overviewTrend = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: trendLabels.length ? trendLabels : ["無數據 / No Data"],
+          datasets: [
+            {
+              type: "line",
+              label: "個人小測平均 / Individual Quiz Avg (%)",
+              data: trendAvgQuiz.length ? trendAvgQuiz : [0],
+              borderColor: "#0f766e",
+              backgroundColor: "#0f766e",
+              borderWidth: 2.5,
+              tension: 0.25,
+              pointRadius: 5,
+              spanGaps: true
+            },
+            {
+              type: "bar",
+              label: "組別成長完成率 / Group Growth (%)",
+              data: trendGrowthPct.length ? trendGrowthPct : [0],
+              backgroundColor: "rgba(30, 58, 95, 0.22)",
+              borderColor: "#1e3a5f",
+              borderWidth: 1,
+              borderRadius: 6,
+              maxBarThickness: 42
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + "%" } } },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+
+      renderClassComparisonChart();
+      renderOverviewMatrix();
+    }
+
+    function renderClassComparisonChart() {
+      const card = document.getElementById("classCompareCard");
+      const classes = state.parsed.classes;
+      const lessons = state.parsed.lessons;
+
+      if (state.selectedClass !== "ALL" || classes.length < 2 || lessons.length === 0) {
+        card.classList.add("hidden");
+        return;
+      }
+
+      card.classList.remove("hidden");
+      const palette = ["#1e3a5f", "#0f766e", "#d97706", "#4f46e5", "#be123c", "#0369a1"];
+      const labels = lessons.map(l => l.title.length > 22 ? l.title.slice(0, 20) + "…" : l.title);
+
+      const datasets = classes.map((cls, idx) => ({
+        label: `${cls} 小測平均 (%)`,
+        data: lessons.map(l => computeClassLessonAverage(cls, l.lessonId)),
+        backgroundColor: palette[idx % palette.length],
+        borderRadius: 6,
+        maxBarThickness: 36
+      }));
+
+      const ctx = document.getElementById("classCompareChart").getContext("2d");
+      if (state.charts.classCompare) state.charts.classCompare.destroy();
+      state.charts.classCompare = new Chart(ctx, {
+        type: "bar",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + "%" } } },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function renderOverviewMatrix() {
+      const lessons = state.parsed.lessons;
+      const query = (document.getElementById("matrixSearch").value || "").trim().toLowerCase();
+      const sortMode = document.getElementById("matrixSort").value;
+      const gapOnly = document.getElementById("matrixGapOnly").checked;
+
+      let rows = state.parsed.studentList.filter(s => {
+        if (gapOnly && s.gapCount === 0) return false;
+        if (!query) return true;
+        return s.key.toLowerCase().includes(query) || (s.name && s.name.toLowerCase().includes(query));
+      });
+
+      rows.sort((a, b) => {
+        if (sortMode === "gapFirst") {
+          if (b.gapCount !== a.gapCount) return b.gapCount - a.gapCount;
+          return (a.avgQuiz ?? 999) - (b.avgQuiz ?? 999);
+        }
+        if (sortMode === "avgDesc") return (b.avgQuiz ?? -1) - (a.avgQuiz ?? -1);
+        if (sortMode === "avgAsc") return (a.avgQuiz ?? 999) - (b.avgQuiz ?? 999);
+        if (sortMode === "lessonsDesc") return b.lessonsParticipated - a.lessonsParticipated;
+        return a.key.localeCompare(b.key, undefined, { numeric: true });
+      });
+
+      const thead = document.getElementById("matrixThead");
+      const tbody = document.getElementById("matrixTbody");
+
+      thead.innerHTML = `
+        <tr>
+          <th class="px-3.5 py-2.5 sticky left-0 bg-slate-50 z-10">學生 / Student</th>
+          <th class="px-2.5 py-2.5 text-center">個人平均 / Avg</th>
+          <th class="px-2.5 py-2.5 text-center">組別成長 / Group</th>
+          <th class="px-2.5 py-2.5 text-center">互動 / Peer</th>
+          ${lessons.map(l => `<th class="px-2.5 py-2.5 text-center max-w-[130px] truncate" title="${escHtml(l.title)}">${escHtml(l.title)}</th>`).join("")}
+          <th class="px-3 py-2.5 text-center">診斷狀態 / Status</th>
+        </tr>
+      `;
+
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${lessons.length + 5}" class="px-4 py-10 text-center text-slate-400">沒有符合條件的學生記錄 / No student records match current filters.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(s => {
+        const baseBadge = s.avgQuiz === null
+          ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">待測驗</span>`
+          : (s.avgQuiz >= 75
+              ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">理想 On Track</span>`
+              : (s.avgQuiz >= 50
+                  ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">跟進 Monitor</span>`
+                  : `<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-semibold">需支援 Support</span>`));
+
+        const gapBadge = s.gapCount > 0
+          ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold" title="所屬組別完成驗證或修正，但個人小測低於 50%">⚠️ 落差×${s.gapCount}</span>`
+          : "";
+
+        const cells = lessons.map(l => {
+          const rec = s.records[l.lessonId];
+          if (!rec) return `<td class="px-2.5 py-2 text-center text-slate-300">—</td>`;
+          const qPct = rec.quiz && rec.quiz.pct !== null ? `${rec.quiz.pct}%` : "—";
+          const qCls = rec.quiz && rec.quiz.pct !== null ? scoreBadgeClass(rec.quiz.pct) : "score-none";
+          let gTag = "";
+          if (rec.group) {
+            if (rec.group.growthStatus === "revised") gTag = `<span class="text-[10px] text-indigo-700 font-semibold">組v1→v2</span>`;
+            else if (rec.group.growthStatus === "confirmed") gTag = `<span class="text-[10px] text-teal-700 font-semibold">組✓確</span>`;
+            else gTag = `<span class="text-[10px] text-slate-500">G${escHtml(rec.groupId)}</span>`;
+          }
+          const cellGap = rec.hasGroupQuizGap
+            ? `<span class="px-1 py-0 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">⚠️落差</span>`
+            : "";
+          return `
+            <td class="px-2 py-2 text-center ${rec.hasGroupQuizGap ? "bg-rose-50/50" : ""}">
+              <div class="inline-flex flex-col items-center gap-0.5">
+                <span class="px-2 py-0.5 rounded font-bold ${qCls}">${qPct}</span>
+                ${gTag}
+                ${cellGap}
+              </div>
+            </td>
+          `;
+        }).join("");
+
+        return `
+          <tr class="hover:bg-teal-50/50 transition cursor-pointer ${s.gapCount > 0 ? "bg-rose-50/20" : ""}" data-skey="${escHtml(s.key)}" onclick="openStudentFromMatrix(this.dataset.skey)">
+            <td class="px-3.5 py-2.5 sticky left-0 bg-white font-semibold text-slate-800 whitespace-nowrap">
+              <span class="text-[#1e3a5f]">${escHtml(s.key)}</span>
+              ${s.name ? `<span class="text-slate-500 font-normal ml-1.5">${escHtml(s.name)}</span>` : ""}
+            </td>
+            <td class="px-2.5 py-2.5 text-center">
+              <span class="px-2 py-0.5 rounded font-bold ${scoreBadgeClass(s.avgQuiz)}">${s.avgQuiz !== null ? s.avgQuiz + "%" : "--"}</span>
+            </td>
+            <td class="px-2.5 py-2.5 text-center whitespace-nowrap text-slate-600">
+              ${s.revisedCount ? `<span class="text-indigo-700 font-semibold">${s.revisedCount}修</span> ` : ""}
+              ${s.confirmedCount ? `<span class="text-teal-700 font-semibold">${s.confirmedCount}確</span>` : ""}
+              ${(!s.revisedCount && !s.confirmedCount) ? "—" : ""}
+            </td>
+            <td class="px-2.5 py-2.5 text-center text-slate-600">${s.interactionsReceived + s.interactionsGiven}</td>
+            ${cells}
+            <td class="px-3 py-2.5 text-center whitespace-nowrap">
+              <div class="inline-flex flex-wrap items-center justify-center gap-1">${gapBadge}${baseBadge}</div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function openStudentFromMatrix(sKey) {
+      document.getElementById("studentSelect").value = sKey;
+      switchTab("student");
+    }
+
+    // =========================================================================
+    // 9. TAB 2: INLINE SVG CHART BUILDER + INDIVIDUAL & BATCH PRINT REPORTS
+    // =========================================================================
+    function stepStudent(delta) {
+      const sel = document.getElementById("studentSelect");
+      if (!sel.options.length) return;
+      const nextIdx = (sel.selectedIndex + delta + sel.options.length) % sel.options.length;
+      sel.selectedIndex = nextIdx;
+      renderStudentReport();
+    }
+
+    function computeClassLessonAverage(className, lessonId) {
+      const lesson = state.parsed.allLessons.find(l => l.lessonId === lessonId);
+      if (!lesson || !lesson.classes[className]) return null;
+      const scores = Object.values(lesson.classes[className].quizzes)
+        .map(q => q.pct)
+        .filter(p => p !== null && !isNaN(p));
+      if (!scores.length) return null;
+      return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+    }
+
+    // Print-safe, zero-dependency inline SVG progress chart (works identically on screen & 35-student batch PDF print)
+    function buildInlineSvgProgressChart(stu) {
+      const participated = state.parsed.lessons.filter(l => Boolean(stu.records[l.lessonId]));
+      if (!participated.length) {
+        return `<div class="text-xs text-slate-400 text-center py-6">尚無課堂測驗數據可繪製圖表 / No quiz points yet.</div>`;
+      }
+
+      const W = 680, H = 215;
+      const padL = 44, padR = 24, padT = 30, padB = 46;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const n = participated.length;
+
+      const xFor = (i) => n === 1 ? (padL + plotW / 2) : (padL + (i / (n - 1)) * plotW);
+      const yFor = (pct) => padT + plotH - (Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+      const pts = participated.map((l, i) => {
+        const rec = stu.records[l.lessonId];
+        const stuPct = (rec.quiz && rec.quiz.pct !== null) ? rec.quiz.pct : null;
+        const avgPct = computeClassLessonAverage(stu.className, l.lessonId);
+        const shortLabel = l.title.length > 16 ? l.title.slice(0, 15) + "…" : l.title;
+        return { i, x: xFor(i), stuPct, avgPct, gap: rec.hasGroupQuizGap, label: shortLabel };
+      });
+
+      // Horizontal grid lines + 75% mastery threshold
+      let gridSvg = "";
+      [0, 25, 50, 75, 100].forEach(val => {
+        const y = yFor(val);
+        const isTarget = val === 75;
+        gridSvg += `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"
+            stroke="${isTarget ? "#10b981" : "#e2e8f0"}" stroke-width="${isTarget ? "1.3" : "1"}"
+            ${isTarget ? 'stroke-dasharray="5,4"' : ""} />
+          <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10"
+            fill="${isTarget ? "#059669" : "#64748b"}" font-weight="${isTarget ? "700" : "500"}">${val}%</text>
+        `;
+      });
+
+      // Class avg polyline & markers
+      const avgCoords = pts.filter(p => p.avgPct !== null).map(p => `${p.x.toFixed(1)},${yFor(p.avgPct).toFixed(1)}`);
+      let avgSvg = "";
+      if (avgCoords.length >= 2) {
+        avgSvg += `<polyline fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6,4" points="${avgCoords.join(" ")}" />`;
+      }
+      pts.forEach(p => {
+        if (p.avgPct === null) return;
+        const y = yFor(p.avgPct);
+        avgSvg += `<circle cx="${p.x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#ffffff" stroke="#64748b" stroke-width="2" />`;
+      });
+
+      // Student area + polyline (or bar if n===1) + value labels + gap rings
+      const stuValid = pts.filter(p => p.stuPct !== null);
+      let stuSvg = "";
+      if (n === 1 && stuValid.length === 1) {
+        const p = stuValid[0];
+        const y = yFor(p.stuPct);
+        const barH = (padT + plotH) - y;
+        stuSvg += `<rect x="${(p.x - 28).toFixed(1)}" y="${y.toFixed(1)}" width="56" height="${Math.max(2, barH).toFixed(1)}" rx="6" fill="rgba(15,118,110,0.22)" stroke="#0f766e" stroke-width="2" />`;
+      } else if (stuValid.length >= 2) {
+        const linePts = stuValid.map(p => `${p.x.toFixed(1)},${yFor(p.stuPct).toFixed(1)}`).join(" ");
+        const firstX = stuValid[0].x.toFixed(1);
+        const lastX = stuValid[stuValid.length - 1].x.toFixed(1);
+        const baseY = (padT + plotH).toFixed(1);
+        stuSvg += `<polygon fill="rgba(15,118,110,0.10)" points="${firstX},${baseY} ${linePts} ${lastX},${baseY}" />`;
+        stuSvg += `<polyline fill="none" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />`;
+      }
+
+      pts.forEach(p => {
+        // X-axis label
+        stuSvg += `<text x="${p.x.toFixed(1)}" y="${H - 18}" text-anchor="middle" font-size="10" fill="#334155" font-weight="600">${escHtml(p.label)}</text>`;
+        if (p.stuPct === null) return;
+        const y = yFor(p.stuPct);
+        if (p.gap) {
+          stuSvg += `<circle cx="${p.x.toFixed(1)}" cy="${y.toFixed(1)}" r="9.5" fill="rgba(225,29,72,0.14)" stroke="#e11d48" stroke-width="1.8" />`;
+        }
+        stuSvg += `<circle cx="${p.x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${p.gap ? "#e11d48" : "#0f766e"}" stroke="#ffffff" stroke-width="2" />`;
+        const labelY = Math.max(padT + 10, y - 10);
+        stuSvg += `<text x="${p.x.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${p.gap ? "#be123c" : "#0f766e"}">${p.stuPct}%${p.gap ? " ⚠" : ""}</text>`;
+      });
+
+      // Compact inline legend
+      const legendSvg = `
+        <g font-size="10" font-weight="600">
+          <circle cx="${padL + 6}" cy="13" r="4" fill="#0f766e" />
+          <text x="${padL + 15}" y="16.5" fill="#0f172a">個人小測 Student (%)</text>
+          <line x1="${padL + 140}" y1="13" x2="${padL + 162}" y2="13" stroke="#64748b" stroke-width="2" stroke-dasharray="5,3" />
+          <text x="${padL + 168}" y="16.5" fill="#475569">${escHtml(stu.className)} 班平均 Class Avg</text>
+          <line x1="${padL + 295}" y1="13" x2="${padL + 317}" y2="13" stroke="#10b981" stroke-width="1.5" stroke-dasharray="4,3" />
+          <text x="${padL + 323}" y="16.5" fill="#047857">75% 達標線 Target</text>
+          <circle cx="${padL + 440}" cy="13" r="4.5" fill="#e11d48" />
+          <text x="${padL + 449}" y="16.5" fill="#be123c">組別-小測落差 Gap</text>
+        </g>
+      `;
+
+      return `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Quiz progress chart">
+          ${legendSvg}
+          ${gridSvg}
+          ${avgSvg}
+          ${stuSvg}
+        </svg>
+      `;
+    }
+
+    // Honest attribution: distinguishes Individual MC Quiz performance from Shared Group Work
+    function buildQualitativeSnapshot(stu, studentFriendly = false) {
+      const bulletsZh = [];
+      const bulletsEn = [];
+
+      if (stu.avgQuiz !== null) {
+        if (stu.avgQuiz >= 75) {
+          bulletsZh.push(`個人 5 分鐘小測表現穩健（平均 ${stu.avgQuiz}%），已掌握核心科學概念。`);
+          bulletsEn.push(`Strong individual 5-min quiz mastery (avg ${stu.avgQuiz}%).`);
+        } else if (stu.avgQuiz >= 50) {
+          bulletsZh.push(`個人小測平均分為 ${stu.avgQuiz}%，已理解基礎重點，重溫錯題可進一步提分。`);
+          bulletsEn.push(`Developing individual mastery (avg ${stu.avgQuiz}%); review key MCQ traps.`);
+        } else {
+          bulletsZh.push(`個人小測平均分為 ${stu.avgQuiz}%，建議善用中英關鍵詞提示並從實驗例子鞏固基礎。`);
+          bulletsEn.push(`Needs extra foundational practice (avg ${stu.avgQuiz}%); use bilingual keyword scaffolds.`);
+        }
+      }
+
+      if (stu.quizScores.length >= 2) {
+        const diff = stu.quizScores[stu.quizScores.length - 1] - stu.quizScores[0];
+        if (diff >= 10) {
+          bulletsZh.push(`個人成績顯著進步：由 ${stu.quizScores[0]}% 提升至 ${stu.quizScores[stu.quizScores.length - 1]}%。`);
+          bulletsEn.push(`Clear upward progress from ${stu.quizScores[0]}% to ${stu.quizScores[stu.quizScores.length - 1]}%.`);
+        } else if (diff <= -10) {
+          bulletsZh.push(`近期新課題個人小測稍有回落，宜重溫實驗觀察與結論之間的邏輯關係。`);
+          bulletsEn.push(`Recent dip on newer topics; reconnect hands-on observations to concepts.`);
+        }
+      }
+
+      // Honest Group Attribution + Group-Quiz Gap Alert
+      if (stu.gapCount > 0) {
+        if (studentFriendly) {
+          bulletsZh.push(`提示：你在小組實驗都有完成記錄，下次實驗可多嘗試親手操作並獨立口述一次原因，小測會更有把握！`);
+          bulletsEn.push(`Tip: Your group completed the lab well—try hands-on testing and explaining one step yourself next time to boost quiz confidence!`);
+        } else {
+          bulletsZh.push(`⚠️ 偵測到 ${stu.gapCount} 次「組別-小測落差」：所屬小組完成推論驗證/修正，但該生個人小測低於 50%，建議下節實驗指派其負責實際操作器材並作個別提問。`);
+          bulletsEn.push(`⚠️ Group-Quiz Gap detected (${stu.gapCount}x): Group completed lab reasoning while individual quiz scored <50%. Assign hands-on apparatus role next lab.`);
+        }
+      } else if (stu.revisedCount > 0) {
+        bulletsZh.push(`所屬小組於 ${stu.revisedCount} 節課完成 v1→v2 實驗推論修正（小組協作成果），且個人小測與小組表現一致。`);
+        bulletsEn.push(`Assigned group completed ${stu.revisedCount} v1→v2 revision(s), aligned with individual quiz results.`);
+      } else if (stu.confirmedCount > 0) {
+        bulletsZh.push(`所屬小組於 ${stu.confirmedCount} 節課初次實驗推論準確驗證（小組協作成果）。`);
+        bulletsEn.push(`Assigned group verified accurate initial lab conclusions in ${stu.confirmedCount} lesson(s).`);
+      }
+
+      if (stu.interactionsReceived + stu.interactionsGiven > 0) {
+        bulletsZh.push(`課堂互評互動：小組獲讚賞/留言 ${stu.interactionsReceived} 次${stu.interactionsGiven ? `，主動回饋 ${stu.interactionsGiven} 次` : ""}。`);
+        bulletsEn.push(`Peer wall engagement: ${stu.interactionsReceived} received${stu.interactionsGiven ? `, ${stu.interactionsGiven} given` : ""}.`);
+      }
+
+      if (!bulletsZh.length) {
+        bulletsZh.push("目前數據較少，待累積更多課堂記錄後將自動呈現完整走勢。");
+        bulletsEn.push("More lesson records needed to synthesize longitudinal trends.");
+      }
+
+      return { bulletsZh, bulletsEn };
+    }
+
+    function buildStudentReportMarkup(stu, options = {}) {
+      const isBatchPrint = Boolean(options.isBatchPrint);
+      const studentFriendly = Boolean(options.studentFriendly);
+      const snap = buildQualitativeSnapshot(stu, studentFriendly);
+      const participatedLessons = state.parsed.lessons.filter(l => Boolean(stu.records[l.lessonId]));
+      const todayStr = new Date().toISOString().slice(0, 10);
+
+      const gapBannerHtml = (stu.gapCount > 0 && !studentFriendly) ? `
+        <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="font-bold text-rose-800">⚠️ 教師跟進提示：偵測到組別與個人表現落差 (Group-Quiz Gap Alert ×${stu.gapCount})</div>
+            <p class="mt-0.5 text-rose-800/90">
+              該生於 <strong>${escHtml(stu.gapLessons.join("、"))}</strong> 中，所屬小組已完成正確驗證或 v1→v2 修正，但個人 5 分鐘小測得分低於 ${GAP_QUIZ_THRESHOLD}%。
+              建議於下節動手實驗中安排該生擔任<strong>器材操作員</strong>並進行 30 秒桌邊確認，避免小組搭便車現象。
+            </p>
+          </div>
+        </div>
+      ` : "";
+
+      const timelineHtml = participatedLessons.map((lesson, idx) => {
+        const rec = stu.records[lesson.lessonId];
+        const g = rec.group;
+        const q = rec.quiz;
+        const clsAvg = computeClassLessonAverage(stu.className, lesson.lessonId);
+
+        let growthBadge = `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold">未連結組別</span>`;
+        if (g) {
+          if (g.growthStatus === "revised") growthBadge = `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-semibold">✨ 組別修正 (v1 → v2)</span>`;
+          else if (g.growthStatus === "confirmed") growthBadge = `<span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 text-[11px] font-semibold">✅ 組別驗證正確</span>`;
+          else growthBadge = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">🧪 初步嘗試</span>`;
+        }
+
+        const gapPill = (rec.hasGroupQuizGap && !studentFriendly)
+          ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-bold">⚠️ Group-Quiz Gap</span>`
+          : "";
+
+        const quizHtml = q
+          ? `<div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-lg font-bold ${scoreBadgeClass(q.pct)}">
+                個人小測 Individual Quiz: ${q.score !== null && q.total ? `${q.score}/${q.total} (${q.pct}%)` : `${q.pct}%`}
+              </span>
+              ${clsAvg !== null ? `<span class="text-slate-500">班平均 Class Avg: <strong>${clsAvg}%</strong></span>` : ""}
+             </div>`
+          : `<span class="text-xs text-slate-400">未完成個人小測 / Quiz Not Recorded</span>`;
+
+        let reasoningHtml = `<p class="text-xs text-slate-400 italic">此課堂未連結到小組實驗紀錄。</p>`;
+        if (g) {
+          const v1Display = studentFriendly ? truncateText(g.v1Text || "（已完成初步觀察）", 150) : (g.v1Text || "（未填寫文字推論）");
+          const v2Display = g.v2Text
+            ? (studentFriendly ? truncateText(g.v2Text, 160) : g.v2Text)
+            : (g.growthStatus === "confirmed" ? "小組確認 Trial 1 推論與證據一致 / Group verified initial reasoning." : "（尚未提交反思修正）");
+
+          reasoningHtml = `
+            <div class="text-[11px] font-semibold text-slate-500 mb-1.5">
+              👥 小組共用實驗推論 / Shared Group Work (Group ${escHtml(rec.groupId)}${rec.groupInferred ? " · 自動由小測組別連結" : ""})
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                <div class="font-bold text-slate-700 mb-1">Trial 1 初步想法 / Initial (v1)</div>
+                <div class="text-slate-700 whitespace-pre-wrap leading-relaxed">${escHtml(v1Display)}</div>
+                ${(!studentFriendly && g.obsSummary) ? `<div class="mt-2 pt-1.5 border-t border-slate-200 text-[11px] text-slate-500"><strong>實驗數據:</strong> ${escHtml(g.obsSummary)}</div>` : ""}
+                ${g.attemptCount ? `<div class="mt-1 text-[11px] text-slate-500"><strong>實驗/模擬嘗試:</strong> ${g.attemptCount} 次</div>` : ""}
+              </div>
+              <div class="p-2.5 rounded-lg ${g.growthStatus === "revised" ? "bg-indigo-50/70 border-indigo-200" : "bg-teal-50/60 border-teal-200"} border">
+                <div class="font-bold text-slate-700 mb-1">
+                  ${g.growthStatus === "revised" ? "Revised 修正後推論 / Growth (v2)" : "確認與反思 / Verification"}
+                </div>
+                <div class="text-slate-800 whitespace-pre-wrap leading-relaxed">${escHtml(v2Display)}</div>
+                ${g.tags.length ? `<div class="mt-1.5 flex flex-wrap gap-1">${g.tags.map(t => `<span class="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-[10px] font-semibold text-slate-700">${escHtml(t)}</span>`).join("")}</div>` : ""}
+              </div>
+            </div>
+            ${(!studentFriendly && g.socraticText) ? `
+              <div class="mt-2 p-2 rounded-lg bg-amber-50/70 border border-amber-200 text-xs">
+                <span class="font-bold text-amber-900">💬 蘇格拉底引導回應 (組別):</span>
+                <span class="text-slate-700 ml-1">${escHtml(g.socraticText)}</span>
+              </div>
+            ` : ""}
+            ${(!isBatchPrint && !studentFriendly && g.screenshotUrl) ? `
+              <div class="mt-2 flex items-center gap-3 no-print">
+                <img src="${escHtml(g.screenshotUrl)}" alt="AI Debug Screenshot" onclick="openLightbox(this.src)"
+                  class="w-24 h-16 object-cover rounded-lg border border-slate-300 cursor-pointer hover:opacity-90" />
+                <span class="text-[11px] text-slate-500">已上傳 AI 蘇格拉底截圖（點擊放大）</span>
+              </div>
+            ` : ""}
+            ${(!isBatchPrint && !studentFriendly && !g.screenshotUrl && g.hasExternalAsset) ? `
+              <div class="mt-2 no-print">
+                <button type="button" data-lid="${escHtml(lesson.lessonId)}" data-cls="${escHtml(stu.className)}" data-gid="${escHtml(rec.groupId)}"
+                  onclick="openExternalAsset(this.dataset.lid, this.dataset.cls, this.dataset.gid)"
+                  class="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  🖼️ 按需載入 AI 截圖 (/lessonAssets)
+                </button>
+              </div>
+            ` : ""}
+          `;
+        }
+
+        const peerCommentsHtml = rec.peerReceived.comments && rec.peerReceived.comments.length
+          ? rec.peerReceived.comments.slice(0, studentFriendly ? 2 : 10).map(c =>
+              `<span class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] mr-1.5 mb-1">
+                ${c.tag ? `<strong>[${escHtml(c.tag)}]</strong> ` : ""}${escHtml(c.text)}
+              </span>`
+            ).join("")
+          : `<span class="text-[11px] text-slate-400">無留言</span>`;
+
+        return `
+          <div class="card p-3.5 ${rec.hasGroupQuizGap && !studentFriendly ? "border-l-4 border-l-rose-500" : ""}">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-100">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full bg-[#1e3a5f] text-white text-[11px] font-bold inline-flex items-center justify-center">${idx + 1}</span>
+                <h4 class="text-sm font-bold text-slate-900">${escHtml(lesson.title)}</h4>
+                ${lesson.date ? `<span class="text-[11px] text-slate-400">${escHtml(lesson.date)}</span>` : ""}
+                ${growthBadge}
+                ${gapPill}
+              </div>
+              ${quizHtml}
+            </div>
+            ${reasoningHtml}
+            <div class="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span class="font-semibold text-slate-600">🤝 同儕互評:</span>
+                <span class="ml-1 text-teal-700 font-semibold">👍 獲讚 ${rec.peerReceived.likes || 0}</span>
+                ${rec.peerGivenCount ? `<span class="ml-2 text-indigo-700 font-semibold">✍️ 主動回饋 ${rec.peerGivenCount}</span>` : ""}
+              </div>
+              <div class="flex-1 text-right">${peerCommentsHtml}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div class="space-y-3.5 ${isBatchPrint ? "page-break pb-4" : ""}">
+          <!-- Report Header Card -->
+          <div class="card p-4 border-t-4 border-t-[#1e3a5f]">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="text-[11px] font-bold uppercase tracking-wider text-teal-700">
+                  ${studentFriendly ? "My Science Growth Card · 科學互動學習成長卡" : "Science Interactive Learning Portfolio · 科學互動跨課學習報告"}
+                </div>
+                <h2 class="text-xl font-bold text-slate-900 mt-0.5">
+                  ${escHtml(stu.className)} (${escHtml(stu.classNo)}) ${stu.name ? `— ${escHtml(stu.name)}` : ""}
+                </h2>
+                <p class="text-xs text-slate-500 mt-0.5">日期 Date: ${todayStr} · 已記錄 ${participatedLessons.length} 節互動課堂</p>
+              </div>
+              <div class="flex gap-2 text-center">
+                <div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-[10px] font-semibold text-slate-500">個人小測平均</div>
+                  <div class="text-lg font-bold ${stu.avgQuiz !== null && stu.avgQuiz >= 75 ? "text-emerald-700" : (stu.avgQuiz !== null && stu.avgQuiz >= 50 ? "text-amber-700" : "text-rose-700")}">
+                    ${stu.avgQuiz !== null ? stu.avgQuiz + "%" : "--"}
+                  </div>
+                </div>
+                <div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-[10px] font-semibold text-slate-500">小組成長記錄</div>
+                  <div class="text-lg font-bold text-indigo-700">${stu.revisedCount}修 / ${stu.confirmedCount}確</div>
+                </div>
+                <div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-[10px] font-semibold text-slate-500">互評互動</div>
+                  <div class="text-lg font-bold text-teal-700">${stu.interactionsReceived + stu.interactionsGiven}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Qualitative Diagnostic Summary -->
+            <div class="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <div class="font-bold text-slate-800 mb-1">📝 學習重點回顧（中文）</div>
+                <ul class="list-disc pl-4 space-y-1 text-slate-700">
+                  ${snap.bulletsZh.map(b => `<li>${escHtml(b)}</li>`).join("")}
+                </ul>
+              </div>
+              <div>
+                <div class="font-bold text-slate-800 mb-1">📝 Learning Progress Highlights (English)</div>
+                <ul class="list-disc pl-4 space-y-1 text-slate-700">
+                  ${snap.bulletsEn.map(b => `<li>${escHtml(b)}</li>`).join("")}
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          ${gapBannerHtml}
+
+          <!-- Inline SVG Progress Chart (Always rendered in Single View AND Batch PDF Print!) -->
+          <div class="card p-4">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-800 mb-1.5">📈 個人小測走勢 vs. 班平均 / Individual Quiz Trajectory vs. Class Avg</h3>
+            ${buildInlineSvgProgressChart(stu)}
+          </div>
+
+          <!-- Lesson-by-Lesson Evidence -->
+          <div class="space-y-2.5">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-800 px-1">📚 跨課學習證據 / Chronological Lesson Evidence (${participatedLessons.length})</h3>
+            ${timelineHtml || `<div class="card p-6 text-center text-xs text-slate-400">此學生於所選課堂中尚無記錄。</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentReport() {
+      const container = document.getElementById("studentReportContainer");
+      const sKey = document.getElementById("studentSelect").value;
+      const stu = state.parsed.students[sKey];
+      const studentFriendly = document.getElementById("studentFriendlyToggle").checked;
+
+      if (!stu) {
+        container.innerHTML = `<div class="card p-10 text-center text-sm text-slate-400">請先連接有數據的資料庫或載入示範數據，再選擇學生檢視個人報告。</div>`;
+        return;
+      }
+      container.innerHTML = buildStudentReportMarkup(stu, { isBatchPrint: false, studentFriendly });
+    }
+
+    function printSingleStudent() {
+      document.getElementById("batchPrintContainer").classList.add("hidden");
+      document.getElementById("studentReportContainer").classList.remove("hidden");
+      window.print();
+    }
+
+    function printBatchClassReports() {
+      const list = state.parsed.studentList;
+      if (!list.length) return showToast("沒有可列印的學生資料");
+      const studentFriendly = document.getElementById("studentFriendlyToggle").checked;
+      const modeLabel = studentFriendly ? "學生友善圖表精簡版 (Visual Mode)" : "教師完整診斷版 (Full Diagnostic)";
+
+      if (!confirm(`即將批量排版列印目前篩選的 ${list.length} 位學生報告（含每人的 SVG 成績走勢圖）\n模式：${modeLabel}\n繼續嗎？`)) return;
+
+      const batchEl = document.getElementById("batchPrintContainer");
+      const singleEl = document.getElementById("studentReportContainer");
+      batchEl.innerHTML = list.map(s => buildStudentReportMarkup(s, { isBatchPrint: true, studentFriendly })).join("");
+      singleEl.classList.add("hidden");
+      batchEl.classList.remove("hidden");
+      setTimeout(() => {
+        window.print();
+        setTimeout(() => {
+          batchEl.classList.add("hidden");
+          batchEl.innerHTML = "";
+          singleEl.classList.remove("hidden");
+        }, 500);
+      }, 200);
+    }
+
+    // =========================================================================
+    // 10. SINGLE & BATCH CLASS AI PROMPTS (PRIVACY-SAFE CLASS-NO IDS)
+    // =========================================================================
+    function openAiPromptModal(title, sub, promptText, statsText) {
+      document.getElementById("aiPromptModalTitle").textContent = title;
+      document.getElementById("aiPromptModalSub").textContent = sub;
+      document.getElementById("aiPromptPreviewBox").value = promptText;
+      document.getElementById("aiPromptStats").textContent = statsText;
+      document.getElementById("aiPromptModal").classList.remove("hidden");
+    }
+
+    function closeAiPromptModal() {
+      document.getElementById("aiPromptModal").classList.add("hidden");
+    }
+
+    function copyFromAiPromptModal() {
+      const text = document.getElementById("aiPromptPreviewBox").value;
+      navigator.clipboard.writeText(text).then(() => {
+        showToast("已複製提示詞到剪貼簿，可直接貼到 Gemini！");
+      }).catch(() => showToast("請於文字框按 Ctrl+A / Ctrl+C 手動複製"));
+    }
+
+    function copyStudentAiPrompt() {
+      const sKey = document.getElementById("studentSelect").value;
+      const stu = state.parsed.students[sKey];
+      if (!stu) return showToast("請先選擇一位學生");
+
+      const payload = {
+        studentId: stu.key,
+        avgIndividualQuizPct: stu.avgQuiz,
+        groupQuizGapCount: stu.gapCount,
+        sharedGroupRevisions: stu.revisedCount,
+        sharedGroupConfirmed: stu.confirmedCount,
+        peerInteractions: { received: stu.interactionsReceived, given: stu.interactionsGiven },
+        lessons: state.parsed.lessons
+          .filter(l => Boolean(stu.records[l.lessonId]))
+          .map(l => {
+            const r = stu.records[l.lessonId];
+            return {
+              lesson: l.title,
+              individualQuizPct: r.quiz ? r.quiz.pct : null,
+              groupId: r.groupId,
+              groupGrowthStatus: r.group ? r.group.growthStatus : "none",
+              hasGroupQuizGap: r.hasGroupQuizGap,
+              sharedGroupV1: r.group ? truncateText(r.group.v1Text, 160) : "",
+              sharedGroupV2: r.group ? truncateText(r.group.v2Text, 160) : "",
+              socraticAnswer: r.group ? truncateText(r.group.socraticText, 120) : ""
+            };
+          })
+      };
+
+      const promptText = `你是一位資深香港中學科學/物理科老師，任教英語基礎較弱、較被動但喜歡動手做實驗的學生。
+請根據以下單一學生的跨課數據（注意：請區分「個人 5 分鐘小測成績」與「小組共用實驗推論」，如出現 hasGroupQuizGap=true 代表小組完成推論但個人小測低於 50%），撰寫一份具體、鼓勵性且具備診斷價值的中英對照學習評語（中文約 60-80 字，英文 2-3 句簡明句子，加 1 項下節實驗具體動手建議）：
+
+${JSON.stringify(payload, null, 2)}`;
+
+      navigator.clipboard.writeText(promptText).then(() => {
+        showToast(`已複製 ${stu.key} 的個人 AI 提示詞！`);
+      }).catch(() => {});
+      openAiPromptModal(
+        `單一學生 AI 評語提示詞 (${stu.key})`,
+        "已自動隱藏真實姓名（使用 Class-No 編號保障私隱）。",
+        promptText,
+        `1 位學生 · 約 ${promptText.length.toLocaleString()} 字元`
+      );
+    }
+
+    function copyBatchClassAiPrompt() {
+      const students = state.parsed.studentList;
+      if (!students.length) return showToast("目前篩選沒有學生數據");
+
+      const scopeLabel = state.selectedClass === "ALL" ? `全部篩選班別 (${state.parsed.classes.join(", ")})` : `${state.selectedClass} 班`;
+      const compactRoster = students.map(s => {
+        const trendStr = s.quizScores.length >= 2
+          ? `${s.quizScores[0]}%->${s.quizScores[s.quizScores.length - 1]}%`
+          : (s.quizScores.length === 1 ? `${s.quizScores[0]}%` : "N/A");
+        return {
+          id: s.key,
+          avgQuiz: s.avgQuiz,
+          trend: trendStr,
+          gapAlerts: s.gapCount,
+          groupGrowth: `${s.revisedCount}rev/${s.confirmedCount}conf`,
+          peer: s.interactionsReceived + s.interactionsGiven,
+          lessons: state.parsed.lessons
+            .filter(l => Boolean(s.records[l.lessonId]))
+            .map(l => {
+              const r = s.records[l.lessonId];
+              return {
+                l: truncateText(l.title, 26),
+                q: r.quiz ? r.quiz.pct : null,
+                g: r.group ? r.group.growthStatus : "none",
+                gap: r.hasGroupQuizGap ? true : undefined,
+                note: r.group ? truncateText(r.group.v2Text || r.group.v1Text, 95) : ""
+              };
+            })
+        };
+      });
+
+      const promptText = `你是一位香港中學科學/物理科老師，任教英語能力較弱、課堂較被動但熱衷動手做實驗的學生。
+以下為【${scopeLabel}】共 ${students.length} 位學生的跨課學習摘要 JSON（為保障私隱僅列 Class-No 編號；"q" 為個人 5 分鐘小測 %，"g" 為小組共用實驗狀態，"gap": true 表示小組完成驗證/修正但個人小測 <50%）。
+
+請一次性輸出以下兩部分：
+1. **全班教學重點（3 點精簡中文）**：指出全班最大概念盲點、組別-個人落差學生名單，以及下節課首 3 分鐘視覺回顧建議。
+2. **全班個人化雙語評語總表（Markdown 表格）**，欄位如下：
+   | Student ID | 學習狀態 | 中文評語 (35-50字，具體鼓勵) | Simple English Remark (1-2 short sentences) | 下節實驗動手跟進建議 |
+
+注意：切勿把小組推論直接當作個人完全掌握；對 gapAlerts > 0 的學生，請溫和建議下節實驗安排其親手操作器材並口述一個觀察步驟。
+
+數據如下：
+${JSON.stringify(compactRoster)}`;
+
+      navigator.clipboard.writeText(promptText).then(() => {
+        showToast(`已複製 ${scopeLabel} 共 ${students.length} 位學生的批量 AI 評語提示詞！`);
+      }).catch(() => {});
+
+      openAiPromptModal(
+        `批量全班 AI 評語提示詞 — ${scopeLabel}`,
+        "一次貼給 Gemini 即可生成全班 Markdown 雙語評語表，無需逐位複製！預設隱藏真實姓名以保障私隱。",
+        promptText,
+        `${students.length} 位學生 · ${state.parsed.lessons.length} 節課 · 約 ${promptText.length.toLocaleString()} 字元`
+      );
+    }
+
+    // =========================================================================
+    // 11. TAB 3: LESSON DEEP-DIVE (REASONING, PEER WALL & QUIZ DIAGNOSTICS)
+    // =========================================================================
+    function onDeepDiveLessonChange() {
+      syncDeepDiveClassDropdown();
+      renderLessonDeepDive();
+    }
+
+    function renderLessonDeepDive() {
+      const container = document.getElementById("deepDiveContent");
+      const lessonId = document.getElementById("deepDiveLessonSelect").value;
+      const cls = document.getElementById("deepDiveClassSelect").value;
+      const lesson = state.parsed.allLessons.find(l => l.lessonId === lessonId);
+
+      if (!lesson || !cls || !lesson.classes[cls]) {
+        container.innerHTML = `<div class="card p-8 text-center text-sm text-slate-400">請選擇課堂及班別以檢視詳情。</div>`;
+        return;
+      }
+
+      const clsData = lesson.classes[cls];
+      const groupIds = Object.keys(clsData.groups).sort((a, b) => Number(a) - Number(b));
+      const quizList = Object.values(clsData.quizzes).sort((a, b) => a.classNo.localeCompare(b.classNo, undefined, { numeric: true }));
+
+      const qStats = {};
+      quizList.forEach(q => {
+        if (!q.answers) return;
+        const entries = Array.isArray(q.answers)
+          ? q.answers.map((v, i) => [String(i + 1), v])
+          : Object.entries(q.answers);
+        entries.forEach(([k, v]) => {
+          if (v === null || v === undefined) return;
+          if (!qStats[k]) qStats[k] = { correct: 0, total: 0 };
+          if (typeof v === "boolean") {
+            qStats[k].total++; if (v) qStats[k].correct++;
+          } else if (typeof v === "object" && typeof v.correct === "boolean") {
+            qStats[k].total++; if (v.correct) qStats[k].correct++;
+          } else if (typeof v === "object" && typeof v.isCorrect === "boolean") {
+            qStats[k].total++; if (v.isCorrect) qStats[k].correct++;
+          }
+        });
+      });
+      const hasPerQuestion = Object.keys(qStats).length > 0;
+
+      const groupCardsHtml = groupIds.map(gid => {
+        const g = clsData.groups[gid];
+        const peer = clsData.peer.byGroup[gid] || { likes: 0, comments: [] };
+        const badge = g.growthStatus === "revised"
+          ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-bold">v1 → v2 修正</span>`
+          : (g.growthStatus === "confirmed"
+              ? `<span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 text-[11px] font-bold">✓ 驗證正確</span>`
+              : `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">Trial 1</span>`);
+
+        // Check if any member in this group had a Group-Quiz Gap
+        const memberGapList = [];
+        const isGroupComplete = g.growthStatus === "confirmed" || g.growthStatus === "revised";
+        if (isGroupComplete) {
+          quizList.forEach(q => {
+            const belongs = q.groupId === gid || g.members.includes(q.classNo);
+            if (belongs && q.pct !== null && q.pct < GAP_QUIZ_THRESHOLD) {
+              memberGapList.push(`#${q.classNo} (${q.pct}%)`);
+            }
+          });
+        }
+
+        return `
+          <div class="card p-4 flex flex-col justify-between ${memberGapList.length ? "border-t-4 border-t-rose-400" : ""}">
+            <div>
+              <div class="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-100">
+                <div>
+                  <span class="font-bold text-sm text-[#1e3a5f]">Group ${escHtml(gid)}</span>
+                  <span class="text-[11px] text-slate-500 ml-1.5">組員: ${g.members.length ? escHtml(g.members.map(m => "#" + m).join(", ")) : "未標記"}</span>
+                </div>
+                ${badge}
+              </div>
+              ${memberGapList.length ? `
+                <div class="mb-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-semibold">
+                  ⚠️ 組內個人小測落差: ${escHtml(memberGapList.join(", "))}
+                </div>
+              ` : ""}
+              <div class="space-y-2 text-xs">
+                <div>
+                  <div class="text-[11px] font-bold text-slate-500">v1 初步推論</div>
+                  <div class="text-slate-700 bg-slate-50 p-2 rounded border border-slate-200 whitespace-pre-wrap">${escHtml(g.v1Text || "—")}</div>
+                </div>
+                ${g.v2Text ? `
+                  <div>
+                    <div class="text-[11px] font-bold text-indigo-700">v2 修正/反思</div>
+                    <div class="text-slate-800 bg-indigo-50/70 p-2 rounded border border-indigo-200 whitespace-pre-wrap">${escHtml(g.v2Text)}</div>
+                  </div>
+                ` : ""}
+                ${g.socraticText ? `
+                  <div class="text-[11px] bg-amber-50 p-2 rounded border border-amber-200 text-amber-950">
+                    <strong>Socratic:</strong> ${escHtml(g.socraticText)}
+                  </div>
+                ` : ""}
+                ${g.obsSummary ? `<div class="text-[11px] text-slate-500"><strong>數據:</strong> ${escHtml(g.obsSummary)}</div>` : ""}
+                ${g.screenshotUrl ? `
+                  <img src="${escHtml(g.screenshotUrl)}" onclick="openLightbox(this.src)"
+                    class="w-full h-28 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-90" />
+                ` : (g.hasExternalAsset ? `
+                  <button type="button" data-lid="${escHtml(lessonId)}" data-cls="${escHtml(cls)}" data-gid="${escHtml(gid)}"
+                    onclick="openExternalAsset(this.dataset.lid, this.dataset.cls, this.dataset.gid)"
+                    class="w-full py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    🖼️ 按需載入截圖 (/lessonAssets)
+                  </button>
+                ` : "")}
+              </div>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>👍 讚賞 ${peer.likes || 0} · 💬 留言 ${peer.comments.length}</span>
+              ${g.attemptCount ? `<span>嘗試 ${g.attemptCount} 次</span>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const quizRowsHtml = quizList.map(q => {
+        const sKey = studentKey(cls, q.classNo);
+        const stu = state.parsed.students[sKey];
+        const hasGap = Boolean(stu && stu.records[lessonId] && stu.records[lessonId].hasGroupQuizGap);
+        const name = state.rosterNames[sKey] || "";
+        return `
+          <tr class="hover:bg-slate-50 cursor-pointer ${hasGap ? "bg-rose-50/50" : ""}" data-skey="${escHtml(sKey)}" onclick="openStudentFromMatrix(this.dataset.skey)">
+            <td class="px-3 py-2 font-semibold text-[#1e3a5f]">#${escHtml(q.classNo)} ${name ? `<span class="text-slate-500 font-normal">${escHtml(name)}</span>` : ""} ${hasGap ? `<span class="text-rose-600 text-[10px] font-bold">⚠️落差</span>` : ""}</td>
+            <td class="px-3 py-2 text-center">${q.groupId ? "G" + escHtml(q.groupId) : "—"}</td>
+            <td class="px-3 py-2 text-center font-semibold">${q.score !== null && q.total ? `${q.score}/${q.total}` : "—"}</td>
+            <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded font-bold ${scoreBadgeClass(q.pct)}">${q.pct !== null ? q.pct + "%" : "—"}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="card p-4 lg:col-span-2">
+            <h3 class="text-sm font-bold text-slate-800 mb-2">小測各題答對率診斷 / Per-Question Quiz Accuracy</h3>
+            ${hasPerQuestion
+              ? `<div class="h-52 relative"><canvas id="deepDiveQuizChart"></canvas></div>`
+              : `<div class="h-40 flex items-center justify-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                   此課堂小測記錄只含總分，未包含逐題正誤陣列（新版 v3 小測儲存 boolean answers 後將自動繪製）。
+                 </div>`}
+          </div>
+          <div class="card overflow-hidden">
+            <div class="p-3.5 border-b border-slate-200 font-bold text-xs text-slate-700">
+              本課個人小測名單 (${quizList.length} 人)
+            </div>
+            <div class="max-h-56 overflow-y-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 text-slate-500">
+                  <tr><th class="px-3 py-1.5">學號</th><th class="px-3 py-1.5 text-center">組別</th><th class="px-3 py-1.5 text-center">得分</th><th class="px-3 py-1.5 text-center">%</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">${quizRowsHtml || `<tr><td colspan="4" class="p-4 text-center text-slate-400">尚無小測數據</td></tr>`}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2.5">小組實驗推論與成長紀錄 / Group Reasoning Cards (${groupIds.length}/${clsData.groupCount} 組)</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            ${groupCardsHtml || `<div class="card p-6 text-center text-xs text-slate-400 col-span-full">本班此課堂尚無小組記錄。</div>`}
+          </div>
+        </div>
+      `;
+
+      if (hasPerQuestion) {
+        const qLabels = Object.keys(qStats).map(k => /^q/i.test(k) ? k.toUpperCase() : `Q${k}`);
+        const qPcts = Object.values(qStats).map(st => st.total ? Math.round((st.correct / st.total) * 100) : 0);
+        const colors = qPcts.map(p => p >= 75 ? "#16a34a" : (p >= 50 ? "#d97706" : "#dc2626"));
+        const ctx = document.getElementById("deepDiveQuizChart").getContext("2d");
+        if (state.charts.deepDiveQuiz) state.charts.deepDiveQuiz.destroy();
+        state.charts.deepDiveQuiz = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels: qLabels,
+            datasets: [{ label: "答對率 Accuracy (%)", data: qPcts, backgroundColor: colors, borderRadius: 6, maxBarThickness: 48 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + "%" } } },
+            plugins: { legend: { display: false } }
+          }
+        });
+      }
+    }
+
+    function copyLessonAiPrompt() {
+      const lessonId = document.getElementById("deepDiveLessonSelect").value;
+      const cls = document.getElementById("deepDiveClassSelect").value;
+      const lesson = state.parsed.allLessons.find(l => l.lessonId === lessonId);
+      if (!lesson || !cls || !lesson.classes[cls]) return showToast("請先選擇課堂及班別");
+
+      const clsData = lesson.classes[cls];
+      const summary = {
+        lesson: lesson.title,
+        className: cls,
+        groups: Object.values(clsData.groups).map(g => ({
+          groupId: g.groupId,
+          members: g.members,
+          growthStatus: g.growthStatus,
+          v1: g.v1Text,
+          v2: g.v2Text,
+          socratic: g.socraticText,
+          tags: g.tags,
+          observations: g.obsSummary
+        })),
+        quizSummary: Object.values(clsData.quizzes).map(q => ({ classNo: q.classNo, groupId: q.groupId, pct: q.pct }))
+      };
+
+      const prompt = `請分析以下 ${cls} 班於「${lesson.title}」互動課堂的全班實驗推論、修正記錄與個人小測表現，歸納：1) 全班最常見的科學迷思概念；2) 組別達標但個人小測偏低的潛在落差學生；3) 下節課首 3 分鐘視覺化回饋與動手跟進建議（避免冗長講授）：\n\n${JSON.stringify(summary, null, 2)}`;
+      navigator.clipboard.writeText(prompt).then(() => showToast("已複製全班課堂分析提示詞！"));
+      openAiPromptModal(`課堂推理分析提示詞 — ${cls} (${lesson.title})`, "貼到 Gemini 即可取得下節課首 3 分鐘針對性回饋建議。", prompt, `${Object.keys(clsData.groups).length} 組 · ${Object.keys(clsData.quizzes).length} 份小測`);
+    }
+
+    // =========================================================================
+    // 12. TAB 4: HTML SCANNER, LESSON REGISTRY & LOCAL ROSTER
+    // =========================================================================
+    async function handleHtmlScan(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+
+      const results = [];
+      for (const file of files) {
+        const text = await file.text();
+        const lessonIdMatch = text.match(/const\s+LESSON_ID\s*=\s*["'`]([^"'`]+)["'`]/);
+        const titleMatch = text.match(/<title>([^<]+)<\/title>/i);
+        const dbMatch = text.match(/projectId\s*:\s*["'`]([^"'`]+)["'`]/);
+        const lessonId = lessonIdMatch ? lessonIdMatch[1].trim() : null;
+        const pageTitle = titleMatch ? titleMatch[1].trim() : file.name;
+        const projectId = dbMatch ? dbMatch[1].trim() : "未偵測";
+
+        let dbMatchInfo = "未在目前資料庫找到記錄";
+        let foundInDb = false;
+        if (lessonId && state.rawLessons && state.rawLessons[lessonId]) {
+          const classesFound = Object.keys(state.rawLessons[lessonId]).filter(k => !META_KEYS.has(k.toLowerCase()));
+          dbMatchInfo = `✅ 已匹配雲端資料！涵蓋班別：${classesFound.join(", ") || "無"}`;
+          foundInDb = true;
+          if (!state.lessonMetaOverrides[lessonId]) {
+            state.lessonMetaOverrides[lessonId] = { title: pageTitle, date: "", order: "" };
+          }
+        }
+        results.push({ fileName: file.name, lessonId, pageTitle, projectId, dbMatchInfo, foundInDb });
+      }
+
+      localStorage.setItem(LS_LESSON_META, JSON.stringify(state.lessonMetaOverrides));
+      recomputeAndRender();
+
+      document.getElementById("htmlScanResults").innerHTML = `
+        <div class="space-y-2">
+          ${results.map(r => `
+            <div class="p-3 rounded-lg bg-white border ${r.foundInDb ? "border-emerald-300" : "border-slate-200"} flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-slate-800">${escHtml(r.fileName)} <span class="font-normal text-slate-500">(${escHtml(r.pageTitle)})</span></div>
+                <div class="text-[11px] font-mono text-slate-600 mt-0.5">
+                  LESSON_ID: <strong>${escHtml(r.lessonId || "未找到 LESSON_ID")}</strong> · Firebase Project: ${escHtml(r.projectId)}
+                </div>
+              </div>
+              <div class="text-xs font-semibold ${r.foundInDb ? "text-emerald-700" : "text-amber-700"}">${escHtml(r.dbMatchInfo)}</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      showToast(`已掃描 ${results.length} 個 HTML 檔案`);
+      event.target.value = "";
+    }
+
+    function renderLessonRegistry() {
+      const wrap = document.getElementById("lessonRegistryTable");
+      if (!state.parsed.allLessons.length) {
+        wrap.innerHTML = `<div class="text-xs text-slate-400 py-4">目前資料庫未有課堂節點。</div>`;
+        return;
+      }
+
+      wrap.innerHTML = `
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th class="px-3 py-2">Firebase LESSON_ID</th>
+              <th class="px-3 py-2">顯示標題 / Friendly Title</th>
+              <th class="px-3 py-2">日期 / Date</th>
+              <th class="px-3 py-2 w-20">排序 / Order</th>
+              <th class="px-3 py-2">班別 / Classes</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${state.parsed.allLessons.map(l => {
+              const ov = state.lessonMetaOverrides[l.lessonId] || {};
+              const orderVal = ov.order !== undefined ? ov.order : "";
+              return `
+                <tr>
+                  <td class="px-3 py-2 font-mono text-slate-600">${escHtml(l.lessonId)}</td>
+                  <td class="px-3 py-2">
+                    <input type="text" value="${escHtml(l.title)}" data-lid="${escHtml(l.lessonId)}" data-field="title"
+                      onchange="updateLessonMetaField(this)"
+                      class="w-full px-2.5 py-1 border border-slate-300 rounded text-xs" />
+                  </td>
+                  <td class="px-3 py-2">
+                    <input type="date" value="${escHtml(l.date)}" data-lid="${escHtml(l.lessonId)}" data-field="date"
+                      onchange="updateLessonMetaField(this)"
+                      class="px-2 py-1 border border-slate-300 rounded text-xs" />
+                  </td>
+                  <td class="px-3 py-2">
+                    <input type="number" value="${escHtml(orderVal)}" placeholder="#" data-lid="${escHtml(l.lessonId)}" data-field="order"
+                      onchange="updateLessonMetaField(this)"
+                      class="w-16 px-2 py-1 border border-slate-300 rounded text-xs" />
+                  </td>
+                  <td class="px-3 py-2 text-slate-600">${escHtml(Object.keys(l.classes).join(", "))}</td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function updateLessonMetaField(input) {
+      const lid = input.dataset.lid;
+      const field = input.dataset.field;
+      if (!state.lessonMetaOverrides[lid]) state.lessonMetaOverrides[lid] = {};
+      state.lessonMetaOverrides[lid][field] = input.value.trim();
+      localStorage.setItem(LS_LESSON_META, JSON.stringify(state.lessonMetaOverrides));
+      recomputeAndRender();
+    }
+
+    async function saveAllMetaToFirebase() {
+      if (!state.db || state.mode !== "live") {
+        return showToast("請先連接真實 Firebase 雲端資料庫再同步 Meta");
+      }
+      try {
+        for (const l of state.parsed.allLessons) {
+          const ov = state.lessonMetaOverrides[l.lessonId];
+          if (!ov) continue;
+          await state.db.ref(`lessons/${l.lessonId}/meta`).update({
+            title: ov.title || l.title,
+            date: ov.date || l.date || "",
+            order: ov.order !== "" && ov.order !== undefined ? Number(ov.order) : null
+          });
+        }
+        showToast("已將課堂標題與排序同步至 Firebase /meta！");
+      } catch (err) {
+        showToast("同步失敗: " + err.message);
+      }
+    }
+
+    function refreshRosterTextarea() {
+      const lines = Object.entries(state.rosterNames)
+        .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+        .map(([k, name]) => {
+          const [cls, no] = k.split("-");
+          return `${cls},${parseInt(no, 10) || no},${name}`;
+        });
+      const ta = document.getElementById("rosterTextarea");
+      if (ta) ta.value = lines.join("\n");
+      const msg = document.getElementById("rosterCountMsg");
+      if (msg) msg.textContent = `已儲存 ${lines.length} 位學生姓名（僅存本機）`;
+    }
+
+    function saveRosterNames() {
+      const text = document.getElementById("rosterTextarea").value || "";
+      const map = {};
+      text.split(/\r?\n/).forEach(line => {
+        const parts = line.split(/[,\t]+/).map(s => s.trim());
+        if (parts.length >= 3 && parts[0] && parts[1]) {
+          map[studentKey(parts[0], parts[1])] = parts.slice(2).join(" ");
+        }
+      });
+      state.rosterNames = map;
+      localStorage.setItem(LS_ROSTER_NAMES, JSON.stringify(map));
+      refreshRosterTextarea();
+      recomputeAndRender();
+      showToast(`已儲存 ${Object.keys(map).length} 位學生姓名於本機`);
+    }
+
+    function clearRosterNames() {
+      state.rosterNames = {};
+      localStorage.removeItem(LS_ROSTER_NAMES);
+      refreshRosterTextarea();
+      recomputeAndRender();
+      showToast("已清除本地學生名單");
+    }
+
+    // =========================================================================
+    // 13. EXPORTS, JSON BACKUP/IMPORT & ENHANCED DEMO DATA (2A + 2B + GAPS)
+    // =========================================================================
+    function exportAllJson() {
+      const dataStr = JSON.stringify(state.rawLessons || {}, null, 2);
+      const blob = new Blob([dataStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sci_interactive_lessons_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("已下載完整跨課 JSON 備份");
+    }
+
+    function handleJsonImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const lessonsObj = parsed.lessons && typeof parsed.lessons === "object" ? parsed.lessons : parsed;
+          state.mode = "imported";
+          state.rawLessons = lessonsObj;
+          setStatusPill("imported", `已匯入備份 / Imported (${Object.keys(lessonsObj).length} 課)`);
+          showBanner("info", `
+            <div>目前檢視本地匯入之 JSON 檔案：<strong>${escHtml(file.name)}</strong>。</div>
+            <button type="button" onclick="returnToLiveMode()" class="px-3 py-1.5 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold cursor-pointer">返回雲端即時模式 / Back to Live</button>
+          `);
+          recomputeAndRender();
+          showToast("已成功匯入 JSON 備份");
+        } catch (err) {
+          showToast("JSON 格式錯誤: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    function exportMasterCsv() {
+      const lessons = state.parsed.lessons;
+      const students = state.parsed.studentList;
+      if (!students.length) return showToast("沒有可匯出的學生數據");
+
+      const header = ["Class", "ClassNo", "Name", "LessonsAttended", "IndividualAvgQuizPct", "GroupQuizGapCount", "SharedGroupRevisions", "SharedGroupConfirmed", "PeerInteractions"];
+      lessons.forEach(l => {
+        header.push(`${l.lessonId}_QuizPct`, `${l.lessonId}_Group`, `${l.lessonId}_GroupGrowth`, `${l.lessonId}_GapFlag`, `${l.lessonId}_SharedGroupReasoning`);
+      });
+
+      const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""').replace(/\r?\n/g, " ")}"`;
+      const lines = [header.map(csvEscape).join(",")];
+
+      students.forEach(s => {
+        const row = [
+          s.className, s.classNo, s.name, s.lessonsParticipated,
+          s.avgQuiz !== null ? s.avgQuiz : "", s.gapCount, s.revisedCount, s.confirmedCount,
+          s.interactionsReceived + s.interactionsGiven
+        ];
+        lessons.forEach(l => {
+          const r = s.records[l.lessonId];
+          if (!r) {
+            row.push("", "", "", "", "");
+          } else {
+            row.push(
+              r.quiz && r.quiz.pct !== null ? r.quiz.pct : "",
+              r.groupId || "",
+              r.group ? r.group.growthStatus : "",
+              r.hasGroupQuizGap ? "GAP" : "",
+              r.group ? (r.group.v2Text || r.group.v1Text || "") : ""
+            );
+          }
+        });
+        lines.push(row.map(csvEscape).join(","));
+      });
+
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Sci_Master_Learning_Report_v2_${state.selectedClass}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("已匯出跨課總表 CSV（含組別-小測落差標記）");
+    }
+
+    function returnToLiveMode() {
+      state.mode = "live";
+      state.rawLessons = state.liveCache || {};
+      const count = Object.keys(state.rawLessons).length;
+      setStatusPill(state.activeDbUrl ? "live" : "offline", state.activeDbUrl ? `雲端即時同步 / Cloud Sync Active (${count} 課)` : "未連接雲端 / Offline");
+      hideBanner();
+      recomputeAndRender();
+    }
+
+    function toggleDemoMode() {
+      if (state.mode === "demo") {
+        returnToLiveMode();
+        document.getElementById("demoBtn").textContent = "示範數據 / Demo Data";
+        return;
+      }
+      state.mode = "demo";
+      state.rawLessons = generateDemoMultiLessonData();
+      setStatusPill("demo", "示範數據模式 / Demo Mode (3 課 · 2A & 2B)");
+      document.getElementById("demoBtn").textContent = "退出示範 / Exit Demo";
+      showBanner("info", `
+        <div><strong>示範模式 (Demo Mode)：</strong>正在展示 3 節模擬課堂（涵蓋 <strong>2A 與 2B 班</strong>及 <strong>組別-小測落差警示</strong>）。可立即試用跨班對比圖、SVG 批量列印與批量全班 AI 評語！</div>
+        <button type="button" onclick="toggleDemoMode()" class="px-3 py-1.5 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold cursor-pointer">返回真實 Firebase 數據</button>
+      `);
+      recomputeAndRender();
+    }
+
+    function generateDemoMultiLessonData() {
+      return {
+        "2627_f2_acid_alkali_litmus": {
+          meta: { title: "L1: F.2 Acid & Alkali Litmus", date: "2026-11-05", order: 1 },
+          "2A": {
+            control: { groupCount: 8 },
+            groups: {
+              "1": {
+                members: ["1", "2", "3"],
+                observations: { A: { blueLitmus: "Red", redLitmus: "Red" }, C: { blueLitmus: "Blue", redLitmus: "Red" } },
+                v1Conclusion: "Solution A turns blue litmus red so it is acidic. Solution C changes neither paper so it is neutral.",
+                step3Mode: "confirmed",
+                socraticAnswer: "Checked both blue and red litmus papers to rule out alkali.",
+                reflectionTags: ["Evidence Verified"]
+              },
+              "2": {
+                members: ["5", "6"],
+                observations: { A: { blueLitmus: "Red", redLitmus: "Red" }, C: { blueLitmus: "Blue", redLitmus: "Red" } },
+                v1Conclusion: "Solution C stays blue on blue litmus so it is alkaline.",
+                v2Conclusion: "Revised: Solution C did not turn red litmus blue, so it is neutral, not alkaline.",
+                step3Mode: "revised",
+                socraticAnswer: "Blue litmus staying blue only shows it is NOT acidic.",
+                reflectionTags: ["Brave Revision", "Fixed Logic Gap"]
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 4, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }] },
+              "2": { classNo: "2", groupId: "1", score: 3, total: 4, answers: [{ correct: true }, { correct: true }, { correct: false }, { correct: true }] },
+              "3": { classNo: "3", groupId: "1", score: 1, total: 4, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: false }] },
+              "5": { classNo: "5", groupId: "2", score: 1, total: 4, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: false }] },
+              "6": { classNo: "6", groupId: "2", score: 3, total: 4, answers: [{ correct: true }, { correct: true }, { correct: false }, { correct: true }] }
+            },
+            peerReviews: {
+              "1": { likes: 5, comments: [{ text: "Clear table and accurate conclusion!", tag: "Clear Logic", authorClassNo: "6" }] },
+              "2": { likes: 4, comments: [{ text: "Good catch on the neutral trap!", tag: "Brave Revision", authorClassNo: "1" }] }
+            }
+          },
+          "2B": {
+            control: { groupCount: 9 },
+            groups: {
+              "1": {
+                members: ["1", "2"],
+                observations: { A: { blueLitmus: "Red", redLitmus: "Red" }, B: { blueLitmus: "Blue", redLitmus: "Blue" } },
+                v1Conclusion: "A is acid (blue->red) and B is alkali (red->blue).",
+                step3Mode: "confirmed",
+                reflectionTags: ["Clear Logic"]
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 3, total: 4, answers: [{ correct: true }, { correct: true }, { correct: false }, { correct: true }] },
+              "2": { classNo: "2", groupId: "1", score: 2, total: 4, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: true }] }
+            },
+            peerReviews: { "1": { likes: 3, comments: [{ text: "Neat color recording.", tag: "Helpful Evidence", authorClassNo: "2" }] } }
+          }
+        },
+        "2627_f2_ph_scale_universal": {
+          meta: { title: "L2: F.2 pH Scale & Neutralization", date: "2026-11-14", order: 2 },
+          "2A": {
+            control: { groupCount: 8 },
+            groups: {
+              "1": {
+                members: ["1", "2", "3"],
+                observations: { LemonJuice: "pH 2", Soap: "pH 10", Water: "pH 7" },
+                v1Conclusion: "Lower pH means stronger acid. Neutralization shifts pH toward 7.",
+                step3Mode: "confirmed",
+                socraticAnswer: "Universal indicator shows acidity strength."
+              },
+              "2": {
+                members: ["5", "6"],
+                observations: { LemonJuice: "pH 2", Soap: "pH 9" },
+                v1Conclusion: "Higher pH means stronger acid.",
+                v2Conclusion: "Revised: pH 0-6 is acidic (lower = stronger acid); pH 8-14 is alkaline.",
+                step3Mode: "revised",
+                reflectionTags: ["Scale Misconception Fixed"]
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 4, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }] },
+              "2": { classNo: "2", groupId: "1", score: 4, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }] },
+              "3": { classNo: "3", groupId: "1", score: 1, total: 4, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: false }] },
+              "5": { classNo: "5", groupId: "2", score: 3, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: false }] },
+              "6": { classNo: "6", groupId: "2", score: 3, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: false }] }
+            },
+            peerReviews: {
+              "1": { likes: 4, comments: [{ text: "Helpful pH chart.", tag: "Helpful Evidence", authorClassNo: "5" }] },
+              "2": { likes: 6, comments: [{ text: "Honest fix on pH direction!", tag: "Brave Revision", authorClassNo: "2" }] }
+            }
+          },
+          "2B": {
+            control: { groupCount: 9 },
+            groups: {
+              "1": {
+                members: ["1", "2"],
+                observations: { Vinegar: "pH 3", Ammonia: "pH 11" },
+                v1Conclusion: "Vinegar is acidic (pH 3) and ammonia is strongly alkaline (pH 11).",
+                step3Mode: "confirmed"
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 4, total: 4, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }] },
+              "2": { classNo: "2", groupId: "1", score: 1, total: 4, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: false }] }
+            },
+            peerReviews: { "1": { likes: 2, comments: [] } }
+          }
+        },
+        "2627_f2_forces_friction_sim": {
+          meta: { title: "L3: F.2 Forces & Friction Lab", date: "2026-11-24", order: 3 },
+          "2A": {
+            control: { groupCount: 8 },
+            groups: {
+              "1": {
+                members: ["1", "2", "3"],
+                observations: { Sandpaper: "4.8 N", Wood: "2.1 N", Acrylic: "1.2 N" },
+                v1Conclusion: "Rougher surfaces produce larger friction opposing motion.",
+                v2Conclusion: "Refined: Pulling at constant speed balances friction; sandpaper required the largest force (4.8 N).",
+                step3Mode: "revised",
+                attempts: [1, 2, 3],
+                socraticAnswer: "Constant speed means pulling force equals friction."
+              },
+              "2": {
+                members: ["5", "6"],
+                observations: { Sandpaper: "5.1 N", Wood: "2.4 N", Acrylic: "1.3 N" },
+                v1Conclusion: "Sandpaper had highest friction because rough surfaces interlock more.",
+                step3Mode: "confirmed",
+                attempts: [1, 2]
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 5, total: 5, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }, { correct: true }] },
+              "2": { classNo: "2", groupId: "1", score: 4, total: 5, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: false }, { correct: true }] },
+              "3": { classNo: "3", groupId: "1", score: 2, total: 5, answers: [{ correct: true }, { correct: false }, { correct: false }, { correct: true }, { correct: false }] },
+              "5": { classNo: "5", groupId: "2", score: 4, total: 5, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }, { correct: false }] },
+              "6": { classNo: "6", groupId: "2", score: 4, total: 5, answers: [{ correct: true }, { correct: true }, { correct: false }, { correct: true }, { correct: true }] }
+            },
+            peerReviews: {
+              "1": { likes: 4, comments: [{ text: "Good control of constant speed!", tag: "Clear Logic", authorClassNo: "5" }] },
+              "2": { likes: 5, comments: [{ text: "Clear fair test explanation.", tag: "Helpful Evidence", authorClassNo: "1" }] }
+            }
+          },
+          "2B": {
+            control: { groupCount: 9 },
+            groups: {
+              "1": {
+                members: ["1", "2"],
+                observations: { Sandpaper: "5.0 N", Acrylic: "1.4 N" },
+                v1Conclusion: "Smoother surface gives smaller friction force.",
+                step3Mode: "confirmed",
+                attempts: [1, 2]
+              }
+            },
+            quizzes: {
+              "1": { classNo: "1", groupId: "1", score: 4, total: 5, answers: [{ correct: true }, { correct: true }, { correct: true }, { correct: true }, { correct: false }] },
+              "2": { classNo: "2", groupId: "1", score: 3, total: 5, answers: [{ correct: true }, { correct: true }, { correct: false }, { correct: true }, { correct: false }] }
+            },
+            peerReviews: { "1": { likes: 3, comments: [] } }
+          }
+        }
+      };
+    }
+
+    // =========================================================================
+    // 14. MODALS (DIAGNOSTICS & LIGHTBOX)
+    // =========================================================================
+    function openDiagnosticsModal() {
+      document.getElementById("diagLog").textContent = state.diagLogs.join("\n") || "No logs yet.";
+      document.getElementById("diagModal").classList.remove("hidden");
+    }
+
+    function closeDiagnosticsModal() {
+      document.getElementById("diagModal").classList.add("hidden");
+    }
+
+    async function testAndSaveCustomUrl() {
+      const val = document.getElementById("customDbUrlInput").value.trim().replace(/\/+$/, "");
+      if (!val) return showToast("請輸入有效 URL");
+      const res = await probeUrl(val);
+      if (res.ok) {
+        localStorage.setItem(LS_CUSTOM_URL, val);
+        state.activeDbUrl = val;
+        state.mode = "live";
+        attachFirebaseListener(val);
+        showToast("自訂 URL 測試成功並已連線！");
+      } else {
+        showToast(`連線失敗 (HTTP ${res.status || "Network Error"})`);
+      }
+    }
+
+    function copyFirebaseRules() {
+      navigator.clipboard.writeText(document.getElementById("rulesSnippet").textContent).then(() => {
+        showToast("已複製 Firebase Rules JSON");
+      });
+    }
+
+    function openLightbox(src) {
+      document.getElementById("lightboxImg").src = src;
+      document.getElementById("lightboxModal").classList.remove("hidden");
+    }
+
+    function closeLightbox() {
+      document.getElementById("lightboxModal").classList.add("hidden");
+    }
+
+    document.addEventListener("DOMContentLoaded", initAuth);
+  </script>
+</body>
+</html>
